@@ -8,7 +8,7 @@
   <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white">
   <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white">
   <img alt="OpenSubsonic API" src="https://img.shields.io/badge/OpenSubsonic-API-f5c518?style=for-the-badge&logoColor=black">
-  <img alt="iPod sync without iTunes" src="https://img.shields.io/badge/iPod-no%20iTunes%20needed-111111?style=for-the-badge&logo=apple&logoColor=white">
+  <img alt="iPod sync without iTunes" src="https://img.shields.io/badge/iPod-no%20iTunes%20needed-dc2626?style=for-the-badge&logo=apple&logoColor=white">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge"></a>
 </p>
 
