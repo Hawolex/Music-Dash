@@ -1,0 +1,190 @@
+"""Podcast settings carried on the iPod between Music Dash servers.
+
+Two servers (say, at home and at work) sync the same iPod. Each keeps its own
+subscriptions, so "keep 5, newest first" set on one would not reach the other
+and the iPod would end up with whatever the last server decided. The browser
+therefore keeps iTunes/musicdash-podcasts.json on the iPod: one entry per feed
+with keep, direction, the start episode and auto-sync, plus when they were set,
+and per episode (by guid) whether it was played and the listening position,
+with the time of that state. So what was heard at work is heard at home too,
+also for episodes that are not on the iPod any more.
+
+POST /api/podcasts/ipod-settings {file} is called with that file (or null)
+each time an iPod is read here. For each feed this server subscribes to, the
+file's settings are applied when they are newer than this server's own, or
+when this server never set any; then the file is returned with this server's
+settings merged in, for the browser to write back. Feeds this server does not
+have stay in the file untouched.
+"""
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+
+from . import podcasts
+from .db import execute_write, fetch_all, fetch_one
+from .guards import json_only
+
+router = APIRouter()
+
+VERSION = 1
+DIRECTIONS = ("newest", "forward")
+
+
+class SettingsFile(BaseModel):
+    """Body of POST /api/podcasts/ipod-settings: the JSON file read off the iPod, or null when it has none."""
+    file: dict | None = None
+
+
+def _when(value) -> datetime | None:
+    """A timestamp from the file or the database, or None."""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _iso(value) -> str | None:
+    """A timestamp as the ISO 8601 text the file holds, or None."""
+    t = _when(value)
+    return t.isoformat() if t else None
+
+
+def _start_episode(podcast_id: int, entry: dict) -> int | None:
+    """The episode to listen forward from, found here by guid, else by date."""
+    if entry.get("start_guid"):
+        row = fetch_one("SELECT id FROM episodes WHERE podcast_id = %(p)s AND guid = %(g)s",
+                        {"p": podcast_id, "g": entry["start_guid"]})
+        if row:
+            return row["id"]
+    published = _when(entry.get("start_published"))
+    if published:
+        row = fetch_one("""SELECT id FROM episodes WHERE podcast_id = %(p)s AND published >= %(t)s
+                           ORDER BY published, id LIMIT 1""", {"p": podcast_id, "t": published})
+        if row:
+            return row["id"]
+    return None
+
+
+def _clean(entry: dict) -> dict | None:
+    """The settings of a file entry, checked; None when it is not usable."""
+    if not isinstance(entry, dict):
+        return None
+    try:
+        keep = int(entry.get("keep") or 0)
+    except (TypeError, ValueError):
+        return None
+    direction = entry.get("direction") if entry.get("direction") in DIRECTIONS else "newest"
+    if not 1 <= keep <= 100:
+        return None
+    return {"keep": keep, "direction": direction, "auto_sync": bool(entry.get("auto_sync", True)),
+            "start_guid": entry.get("start_guid") or None, "start_published": _iso(entry.get("start_published")),
+            "settings_at": _iso(entry.get("settings_at")), "title": entry.get("title") or ""}
+
+
+def apply(entries: dict, local: list[dict]) -> list[str]:
+    """Apply the newer file entries to this server's podcasts; returns their titles."""
+    applied = []
+    for p in local:
+        entry = _clean(entries.get(p["feed_url"]))
+        if not entry:
+            continue
+        theirs, mine = _when(entry["settings_at"]), _when(p.get("settings_at"))
+        if mine and (not theirs or theirs <= mine):
+            continue
+        start = _start_episode(p["id"], entry) if entry["direction"] == "forward" else None
+        execute_write("""UPDATE podcasts SET keep = %(k)s, direction = %(d)s, auto_sync = %(a)s,
+                                start_episode_id = %(s)s, settings_at = %(t)s WHERE id = %(id)s""",
+                      {"id": p["id"], "k": entry["keep"], "d": entry["direction"], "a": entry["auto_sync"],
+                       "s": start, "t": theirs})
+        applied.append(p["title"])
+    return applied
+
+
+# --------------------------------------------------------------------------- episode state
+
+EPISODES_MAX = 300   # per feed in the file: the most recently touched ones
+
+
+def _local_episodes(podcast_id: int) -> list[dict]:
+    """The podcast's episodes that have any listening state here, most recently touched first, EPISODES_MAX at most."""
+    return fetch_all("""SELECT id, guid, played, position_ms, greatest(web_at, state_at) AS at
+                        FROM episodes WHERE podcast_id = %(p)s AND (played OR position_ms > 0 OR web_at IS NOT NULL OR state_at IS NOT NULL)
+                        ORDER BY greatest(web_at, state_at) DESC NULLS LAST, id DESC LIMIT %(n)s""",
+                     {"p": podcast_id, "n": EPISODES_MAX})
+
+
+def apply_episodes(podcast_id: int, entries: dict) -> int:
+    """Take the newer episode states from the file: returns how many changed here.
+
+    A state taken over is stored as web state (web_at), so the next iPod sync
+    pushes it onto the iPod the way a position saved by the web player is.
+    """
+    if not isinstance(entries, dict) or not entries:
+        return 0
+    rows = fetch_all("""SELECT id, guid, played, position_ms, greatest(web_at, state_at) AS at
+                        FROM episodes WHERE podcast_id = %(p)s AND guid = ANY(%(g)s)""",
+                     {"p": podcast_id, "g": list(entries)[:EPISODES_MAX * 2]})
+    changed = 0
+    for r in rows:
+        st = entries.get(r["guid"])
+        if not isinstance(st, dict):
+            continue
+        theirs, mine = _when(st.get("at")), _when(r.get("at"))
+        if not theirs or (mine and theirs <= mine):
+            continue
+        played = bool(st.get("played"))
+        try:
+            position = 0 if played else max(0, int(st.get("position_ms") or 0))
+        except (TypeError, ValueError):
+            position = 0
+        if played == bool(r["played"]) and position == int(r["position_ms"] or 0):
+            continue
+        execute_write("UPDATE episodes SET played = %(pl)s, position_ms = %(pos)s, web_at = %(t)s WHERE id = %(id)s",
+                      {"id": r["id"], "pl": played, "pos": position, "t": theirs})
+        changed += 1
+    return changed
+
+
+def _episodes_out(podcast_id: int) -> dict:
+    """This server's episode states for the file: guid -> {played, position_ms, at}. States without a time are left out."""
+    return {r["guid"]: {"played": bool(r["played"]), "position_ms": int(r["position_ms"] or 0), "at": _iso(r["at"])}
+            for r in _local_episodes(podcast_id) if r["at"]}
+
+
+def _local() -> list[dict]:
+    """Every podcast here with its settings, and the guid and date of its start episode (what the file carries)."""
+    return fetch_all("""SELECT p.id, p.feed_url, p.title, p.keep, p.direction, p.auto_sync, p.settings_at,
+                               e.guid AS start_guid, e.published AS start_published
+                        FROM podcasts p LEFT JOIN episodes e ON e.id = p.start_episode_id ORDER BY p.id""")
+
+
+@router.post("/api/podcasts/ipod-settings", dependencies=[Depends(json_only)])
+def ipod_settings(body: SettingsFile):
+    """Apply the iPod's settings file here (settings, then episode states) and
+    return it with this server's settings and states merged in."""
+    file = body.file if isinstance(body.file, dict) else {}
+    entries = file.get("podcasts") if isinstance(file.get("podcasts"), dict) else {}
+    local = _local()
+    applied = apply(entries, local)
+    episodes = 0
+    for p in local:
+        entry = entries.get(p["feed_url"])
+        if isinstance(entry, dict):
+            episodes += apply_episodes(p["id"], entry.get("episodes"))
+    if applied or episodes:
+        podcasts.refresher.wake()   # the window may have changed: download what is in it now
+    merged = dict(entries)
+    for p in _local():
+        merged[p["feed_url"]] = {"title": p["title"], "keep": p["keep"], "direction": p["direction"],
+                                 "auto_sync": p["auto_sync"], "start_guid": p["start_guid"],
+                                 "start_published": _iso(p["start_published"]), "settings_at": _iso(p["settings_at"]),
+                                 "episodes": _episodes_out(p["id"])}
+    out = {"version": VERSION, "written_at": datetime.now(timezone.utc).isoformat(), "podcasts": merged}
+    return {"file": out, "applied": applied, "episodes": episodes}

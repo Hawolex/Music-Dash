@@ -1,0 +1,142 @@
+/* The start page (js/views/home.js): a grid of cards. Twelve columns on a
+   wide screen: "now playing" beside the iPod, then queue, playlists and
+   podcasts side by side, then the newest albums across. */
+
+.home-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s4); align-items: stretch; }
+.home-grid > .home-now { grid-column: span 7; }
+.home-grid > .home-ipod { grid-column: span 5; }
+.home-grid > .home-third { grid-column: span 4; }
+.home-grid > .home-full { grid-column: 1 / -1; }
+.home-slot { min-width: 0; display: grid; }
+.home-slot:empty { min-height: 180px; border-radius: var(--r-panel); background: var(--raised); opacity: 0.5; }
+
+.home-card {
+  min-width: 0; display: grid; align-content: start; gap: var(--s3);
+  padding: var(--s5); border-radius: var(--r-panel);
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--line);
+}
+.home-card-head { display: flex; align-items: center; gap: var(--s3); min-height: 32px; }
+.home-card-title {
+  display: flex; align-items: baseline; gap: var(--s2); margin-right: auto; min-width: 0;
+  font-size: var(--fs-lg); font-weight: 700; font-stretch: var(--stretch-tight); line-height: 1.2;
+}
+.home-card-title i { color: var(--accent-ink); font-size: 1.3rem; align-self: center; }
+.home-card-title .count { font-size: var(--fs-sm); font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.home-card-link { color: inherit; text-decoration: none; border-radius: 4px; }
+.home-card-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.home-card-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.home-none { color: var(--text-2); font-size: var(--fs-sm); max-width: 46ch; }
+
+/* ------------------------------------------------------------ now playing */
+.home-now-body, .home-now-empty { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: var(--s5); align-items: center; }
+.home-now-empty { grid-column: 1 / -1; }
+.home-now-cover {
+  width: 176px; aspect-ratio: 1; border-radius: 14px; overflow: hidden;
+  background: var(--raised-2); box-shadow: 0 0 0 1px var(--line-strong), 0 22px 44px -22px rgb(0 0 0 / 0.8);
+}
+.home-now-cover img { width: 100%; height: 100%; object-fit: cover; }
+.home-now-cover.is-empty { display: grid; place-items: center; color: var(--text-3); font-size: 3rem; }
+.home-now-meta { min-width: 0; display: grid; gap: 4px; align-content: center; }
+.home-now-label { font-size: var(--fs-sm); font-weight: 600; color: var(--accent-ink); }
+.home-now-title { font-size: var(--fs-xl); font-weight: 750; line-height: 1.15; letter-spacing: -0.01em; }
+.home-now-sub { color: var(--text-2); max-width: 52ch; }
+.home-now-album { color: var(--text-3); font-size: var(--fs-sm); }
+a.home-now-sub:hover, a.home-now-album:hover { color: var(--text); text-decoration: underline; }
+.home-now-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.home-scrub { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); margin-top: var(--s3); }
+.home-scrub .time { font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; min-width: 4ch; }
+.home-transport { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
+.home-transport .icon-btn { width: 40px; height: 40px; font-size: 1.35rem; }
+.home-play { width: 56px; height: 56px; font-size: 1.5rem; }
+#btn-repeat[aria-pressed="true"], .home-transport .icon-btn[aria-pressed="true"] { color: var(--accent-ink); }
+
+/* ------------------------------------------------------------------- iPod */
+/* The picture (img/ipod-full.webp) is the whole drawing: the glow, the player
+   and its reflection on the floor. Nothing is cut away: only its width and
+   its top are set here, and the reflection runs on down, fading out. The
+   first column keeps the room the player itself takes. */
+.home-ipod-body {
+  position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--s5);
+  align-items: center; min-height: 232px;
+}
+.home-ipod-art {
+  position: absolute; left: -36px; top: -18px; width: 200px; max-width: none; height: auto; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
+  mask-image: linear-gradient(to bottom, #000 80%, transparent);
+}
+.home-ipod-meta { grid-column: 2; }
+/* The picture of the identified model stands in the art column, at its own size. */
+.home-ipod-figure { grid-column: 1; display: grid; place-items: center; min-height: 160px; }
+.home-ipod-model { max-width: none; filter: drop-shadow(0 14px 18px rgb(0 0 0 / 0.45)); }
+.home-ipod-kind { color: var(--text); font-weight: 600; }
+.home-ipod-unknown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s3); }
+.home-ipod-set { background: none; border: 0; padding: 0; font: inherit; font-weight: 650; color: var(--accent-ink, var(--accent)); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.home-ipod-set:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+/* My other iPods, under the one shown large. */
+.home-ipod-others { list-style: none; margin: var(--s4) 0 0; padding: var(--s3) 0 0; border-top: 1px solid var(--line); display: grid; gap: var(--s2); }
+.home-ipod-other { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--s3); align-items: center; }
+.home-ipod-thumb { display: grid; place-items: center; height: 44px; color: var(--text-3); font-size: 1.4rem; }
+.home-ipod-thumb .home-ipod-model { filter: none; }
+.home-ipod-other-text { min-width: 0; display: grid; }
+.home-ipod-other-name { font-weight: 650; }
+.home-ipod-meta { min-width: 0; display: grid; gap: 4px; }
+.home-ipod-name { font-size: var(--fs-xl); font-weight: 750; line-height: 1.15; }
+.home-state { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.home-state.is-ok { color: var(--ok, var(--accent-ink)); }
+.home-ipod-line { font-size: var(--fs-sm); color: var(--text-2); }
+/* A sync on the iPod card: its progress, then its outcome. */
+.home-ipod-run { display: grid; gap: var(--s2); min-width: 0; padding-top: var(--s3); border-top: 1px solid var(--line); }
+.home-ipod-result { display: flex; align-items: flex-start; gap: var(--s2); font-size: var(--fs-sm); color: var(--text); }
+.home-ipod-result i { margin-top: 2px; font-size: 1.1rem; color: var(--ok-ink, var(--accent-ink)); }
+.home-ipod-result.is-failed i { color: var(--danger); }
+.home-space { margin-top: var(--s2); display: grid; gap: 6px; }
+.home-space-head { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); color: var(--text-2); }
+.home-space-head span:first-child { font-weight: 600; color: var(--text); }
+.home-meter { height: 8px; border-radius: var(--r-pill); background: var(--line-strong); overflow: hidden; }
+.home-meter span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+
+/* ------------------------------------------------------------------ lists */
+.home-list { display: grid; gap: 2px; margin-inline: calc(-1 * var(--s2)); }
+.home-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2); border-radius: 10px; padding-right: var(--s2); }
+.home-row:hover { background: var(--raised-2); }
+.home-row-main {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: var(--s3);
+  padding: 6px var(--s2); min-width: 0; text-align: left; border-radius: 10px; color: inherit;
+}
+.home-row-main .cover, .home-row-main img, .home-row-icon { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; }
+.home-row-icon { display: grid; place-items: center; background: var(--raised-2); color: var(--accent-ink); font-size: 1.2rem; }
+.home-row-text { display: grid; min-width: 0; line-height: 1.3; }
+.home-row-title { font-weight: 600; }
+.home-row-sub { font-size: var(--fs-sm); color: var(--text-2); }
+.home-row-side { font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.home-row-play { width: 34px; height: 34px; }
+.home-pill {
+  min-width: 24px; height: 24px; padding: 0 8px; border-radius: var(--r-pill);
+  display: inline-grid; place-items: center;
+  background: var(--accent); color: var(--on-accent); font-size: var(--fs-xs); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.home-ok { color: var(--ok, var(--text-3)); font-size: 1.25rem; display: inline-grid; }
+.home-more {
+  display: inline-flex; align-items: center; gap: 4px; justify-self: start;
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); padding: 4px 0;
+}
+.home-more:hover { color: var(--text); }
+.home-crate { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--s4); }
+
+/* ----------------------------------------------------------- narrower screens */
+@media (max-width: 1280px) {
+  .home-crate { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .home-grid > .home-now, .home-grid > .home-ipod { grid-column: 1 / -1; }
+  .home-grid > .home-third { grid-column: span 6; }
+}
+@media (max-width: 700px) {
+  .home-grid > .home-third { grid-column: 1 / -1; }
+  .home-card { padding: var(--s4); }
+  .home-now-body, .home-now-empty { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .home-now-cover { width: 120px; }
+  .home-transport { gap: var(--s1); }
+  .home-now-title { font-size: var(--fs-lg); }
+  .home-crate { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -1,0 +1,150 @@
+# MD - Music Dash: catalogue database, indexer and the Crate web site.
+#
+# Set-up in three steps:
+#   1. cp .env.example .env      # set MUSIC_DIR, DB_PASSWORD and MD_ADMIN_PASSWORD; nothing else is required
+#   2. docker compose up -d      # builds the images and starts db, indexer and web
+#   3. open http://<host>:8095   # log in as admin with MD_ADMIN_PASSWORD, then change it
+#
+# Three containers: db (one Postgres database with two roles: `music` for the indexer,
+# read-only `musicweb_ro` for the web site), indexer and web.
+# Everything optional (deleting duplicates, sorting, importing downloads and CD rips,
+# podcasts, iPod sync, single sign-on) is switched on through .env; see .env.example.
+# The indexer reads the whole library on first start and then keeps the database
+# in sync (inotify watch + periodic reconcile). Details in docs/install.md.
+
+x-music: &music
+  type: bind
+  source: ${MUSIC_DIR:?set MUSIC_DIR in .env}
+  target: /music
+  read_only: true
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: music
+      POSTGRES_DB: music
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      # Used once by db/initdb on an empty volume; the indexer re-applies them on every start.
+      WEB_DB_USER: musicweb_ro
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:-${DB_PASSWORD}}
+    ports:
+      # SQL clients. Loopback only unless DB_BIND is set (e.g. 0.0.0.0 for the LAN).
+      - "${DB_BIND:-127.0.0.1}:${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/initdb:/docker-entrypoint-initdb.d:ro
+      - ./db/sql:/md-sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U music -d music"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Reads tags into the database and keeps it in sync with MUSIC_DIR.
+  indexer:
+    build:
+      context: .
+      dockerfile: indexer/Dockerfile
+    image: music-dash-indexer:local
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      PGHOST: db
+      PGDATABASE: music
+      PGUSER: music
+      PGPASSWORD: ${DB_PASSWORD}
+      WEB_DB_USER: musicweb_ro
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:-${DB_PASSWORD}}
+      MUSIC_ROOT: /music
+      SCAN_WORKERS: ${SCAN_WORKERS:-8}
+      RECONCILE_HOURS: ${RECONCILE_HOURS:-6}
+      WATCH: ${WATCH:-true}
+      DEBOUNCE_SECONDS: ${DEBOUNCE_SECONDS:-5}
+      MAX_BATCH_SECONDS: ${MAX_BATCH_SECONDS:-60}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - *music
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Crate: search, browse, play. Connects only as the read-only role.
+  web:
+    build: ./web
+    image: music-dash-web:local
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: music
+      PGUSER: musicweb_ro
+      PGPASSWORD: ${WEB_DB_PASSWORD:-${DB_PASSWORD}}
+      MUSIC_ROOT: /music
+      ALLOW_DELETE: ${ALLOW_DELETE:-false}
+      ALLOW_SORT: ${ALLOW_SORT:-false}
+      CACHE_DIR: /cache
+      # Two caches in the web-cache volume; when one is full, the files that
+      # were used longest ago are deleted.
+      TRANSCODE_CACHE_MB: ${TRANSCODE_CACHE_MB:-4096}   # Apple Lossless converted to FLAC for browsers
+      IPOD_CACHE_MB: ${IPOD_CACHE_MB:-4096}             # MP3 copies of files an iPod cannot play
+      IPOD_BITRATE: ${IPOD_BITRATE:-256k}
+      # SQL console: a query is stopped after this long and returns at most this many rows.
+      SQL_TIMEOUT_MS: ${SQL_TIMEOUT_MS:-5000}
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-1000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Import page: downloads are linked/copied in, rips are moved. A source is
+      # shown only when its host folder is set (the *_HOST_DIR values are for display).
+      IMPORT_ROOT: /import
+      RIPS_ROOT: /rips
+      IMPORT_HOST_DIR: ${IMPORT_DIR:-}
+      RIPS_HOST_DIR: ${RIPS_DIR:-}
+      # Zips uploaded on the Import page wait here (a named volume) until imported.
+      UPLOADS_ROOT: /uploads
+      # Podcasts page: downloaded episodes (a named volume unless PODCASTS_DIR is set).
+      PODCASTS_ROOT: /podcasts
+      PODCAST_REFRESH_HOURS: ${PODCAST_REFRESH_HOURS:-3}
+      PODCAST_BUFFER: ${PODCAST_BUFFER:-10}
+      # Login: first password of the 'admin' user, and (optional) single sign-on
+      # through an OpenID Connect provider (PocketID, Authentik, Keycloak ...).
+      MD_ADMIN_PASSWORD: ${MD_ADMIN_PASSWORD:-}
+      MD_OIDC_ISSUER: ${MD_OIDC_ISSUER:-}
+      MD_OIDC_CLIENT_ID: ${MD_OIDC_CLIENT_ID:-}
+      MD_OIDC_CLIENT_SECRET: ${MD_OIDC_CLIENT_SECRET:-}
+      MD_OIDC_REDIRECT: ${MD_OIDC_REDIRECT:-}
+      MD_OIDC_NAME: ${MD_OIDC_NAME:-}
+      MD_SECRET_KEY: ${MD_SECRET_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8095}:8000"
+    volumes:
+      # Read-only unless deleting/sorting is enabled (WEB_MUSIC_MODE=rw + ALLOW_DELETE/ALLOW_SORT).
+      - ${MUSIC_DIR:?set MUSIC_DIR in .env}:/music:${WEB_MUSIC_MODE:-ro}
+      # Import sources; ./empty stands in when one is not configured.
+      - ${IMPORT_DIR:-./empty}:/import:ro
+      - ${RIPS_DIR:-./empty}:/rips:${WEB_MUSIC_MODE:-ro}
+      - uploads:/uploads
+      - web-cache:/cache
+      - ${PODCASTS_DIR:-podcasts}:/podcasts
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  db-data:
+  web-cache:
+  podcasts:
+  uploads:

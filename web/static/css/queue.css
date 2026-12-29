@@ -1,0 +1,75 @@
+/* Play queue: the button in the player bar and the panel that slides in from
+   the right (queuepanel.js). The panel sits above the player, below the login overlay. */
+
+.player-queue-btn { position: relative; margin-left: var(--s2); }
+.player-queue-btn[aria-expanded="true"] { color: var(--accent-ink); background: var(--accent-wash); }
+.player-queue-count {
+  position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: var(--r-pill); background: var(--accent); color: #1b1407; font-size: 10px; font-weight: 700;
+  line-height: 16px; text-align: center; pointer-events: none;
+}
+.player-queue-count[hidden] { display: none; }
+
+.queue-scrim { position: fixed; inset: 0 0 var(--player-h) 0; z-index: var(--z-sheet); background: rgb(0 0 0 / 0.25); opacity: 0; transition: opacity var(--t-fast) var(--ease-out); }
+.queue-panel {
+  position: fixed; top: 0; right: 0; bottom: var(--player-h); width: min(420px, 100vw); z-index: var(--z-sheet);
+  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  background: var(--raised); border-left: 1px solid var(--line-strong); box-shadow: var(--shadow);
+  transform: translateX(100%); transition: transform var(--t-med) var(--ease-out);
+}
+.queue-panel.is-open { transform: none; }
+.queue-scrim.is-open { opacity: 1; }
+.queue-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s4) var(--s4) var(--s2); }
+.queue-head h2 { margin: 0; font-size: var(--fs-lg); flex: 1; }
+.queue-label { font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); padding: var(--s3) var(--s4) var(--s1); }
+
+/* Now playing */
+.queue-now { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s3); align-items: center; padding: var(--s2) var(--s4) var(--s3); }
+.queue-now-cover { width: 64px; height: 64px; border-radius: var(--r-sleeve); overflow: hidden; background: var(--raised-2); box-shadow: 0 0 0 1px var(--line); }
+.queue-now-cover img { width: 100%; height: 100%; object-fit: cover; }
+.queue-now-text { display: grid; gap: 2px; min-width: 0; }
+.queue-now-title { font-weight: 600; }
+.queue-now-artist { color: var(--text-2); font-size: var(--fs-sm); }
+/* Rating of the playing song; roomier targets than in the player bar. */
+.queue-now-rate { justify-self: start; margin: 2px 0 0 -3px; font-size: 1.05rem; }
+.queue-now-rate button { padding: 3px; }
+.queue-now-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.queue-now-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 500ms linear; }
+.queue-now-times { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.queue-empty { padding: var(--s4); color: var(--text-3); font-size: var(--fs-sm); }
+
+/* Up next */
+.queue-list { margin: 0; padding: 0 var(--s2); list-style: none; overflow-y: auto; display: grid; align-content: start; gap: 2px; }
+.queue-item {
+  display: grid; grid-template-columns: 20px 40px minmax(0, 1fr) auto auto; align-items: center; gap: var(--s2);
+  padding: 4px var(--s2); border-radius: var(--r-sleeve); cursor: grab;
+}
+.queue-item:hover, .queue-item:focus-within { background: var(--raised-2); }
+.queue-item.is-next { box-shadow: inset 2px 0 0 var(--accent); }
+.queue-item.is-selected { background: color-mix(in oklab, var(--accent) 14%, transparent); }
+.queue-list.is-picking .queue-item { box-shadow: inset 3px 0 0 var(--line); }
+.queue-list.is-picking .queue-item.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
+.queue-item.is-selected .queue-item-title { color: var(--accent-ink); }
+/* Actions for several picked rows, shown under the "Up next" label. */
+.queue-pick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); padding: var(--s1) 0; font-size: var(--fs-xs); color: var(--text-3); }
+.queue-pick-bar > span { margin-right: var(--s1); }
+.queue-item.is-dragging { opacity: 0.4; }
+.queue-item.is-over { box-shadow: inset 0 2px 0 var(--accent); }
+.queue-item.is-over-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.queue-grip { color: var(--text-3); font-size: 1rem; text-align: center; }
+.queue-item img { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--raised-2); }
+.queue-item-text { display: grid; min-width: 0; font-size: var(--fs-sm); }
+.queue-item-title { font-weight: 500; }
+.queue-item-artist { color: var(--text-3); font-size: var(--fs-xs); }
+.queue-item-len { font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.queue-item .icon-btn { width: 30px; height: 30px; opacity: 0.6; }
+.queue-item:hover .icon-btn, .queue-item .icon-btn:focus-visible { opacity: 1; }
+
+/* Actions */
+.queue-actions { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
+.queue-actions .btn[aria-pressed="true"] { color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-ink); }
+
+@media (max-width: 860px) {
+  .queue-scrim { bottom: calc(var(--tabbar-h, 56px) + var(--player-h, 64px) + env(safe-area-inset-bottom, 0px)); }
+  .queue-panel { bottom: calc(var(--tabbar-h, 56px) + var(--player-h, 64px) + env(safe-area-inset-bottom, 0px)); width: 100vw; border-left: 0; }
+}

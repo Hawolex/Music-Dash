@@ -1,0 +1,73 @@
+/* The pop-out mini player window (miniplayer.js). Only tokens.css is shared
+   with the main page, so everything the window needs is here. */
+html, body { height: 100%; margin: 0; }
+[hidden] { display: none !important; }
+body {
+  font-family: "Archivo", system-ui, sans-serif; font-size: 14px; color: var(--text);
+  background: var(--ground-deep); overflow: hidden; -webkit-font-smoothing: antialiased;
+}
+.mini { display: grid; grid-template-rows: 1fr auto; gap: 8px; height: 100%; padding: 12px 14px 10px 12px; box-sizing: border-box; }
+/* With the queue folded out the list takes what is left of the window. */
+.mini-queue { display: none; }
+body.show-queue .mini { grid-template-rows: auto auto minmax(0, 1fr); }
+body.show-queue .mini-queue { display: block; margin: 0; padding: 0; list-style: none; overflow: auto; border-top: 1px solid var(--line); padding-top: 6px; }
+.mini-queue li { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; line-height: 1.25; }
+.mini-queue li:hover { background: var(--raised-2); }
+.mini-queue li.is-now { color: var(--accent-ink); }
+.mini-queue li.is-now .mini-q-artist { color: var(--accent-ink); opacity: 0.8; }
+.mini-q-n { grid-row: span 2; align-self: center; text-align: center; color: var(--text-3); font-size: 11px; }
+.mini-q-title, .mini-q-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-q-artist { color: var(--text-3); font-size: 11.5px; }
+.mini-q-empty { color: var(--text-3); padding: 6px; cursor: default; display: block; }
+.mini-star.is-on { color: var(--accent); }
+.mini-queue-btn[aria-expanded="true"] { color: var(--accent-ink); background: var(--accent-wash); }
+.mini-top { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 0; }
+.mini-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mini-cover { width: 76px; height: 76px; border-radius: 10px; background: var(--raised); overflow: hidden; box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.7); }
+.mini-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mini-meta { display: grid; gap: 4px; min-width: 0; }
+.mini-title { font-weight: 650; white-space: nowrap; overflow: hidden; }
+.mini-artist { color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.mini-title > span, .mini-artist > span { display: inline-block; }
+/* Artist line with the rating of the playing track at its end. */
+.mini-sub { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mini-sub .mini-artist { flex: 1 1 auto; min-width: 0; }
+.stars { display: inline-flex; color: var(--accent); line-height: 1; white-space: nowrap; }
+.stars.is-empty { color: var(--text-3); opacity: 0.6; }
+.mini-rate { flex: none; font-size: 13px; }
+.mini-rate button { color: inherit; padding: 2px 1px; line-height: 1; font-size: inherit; display: inline-flex; background: none; border: 0; cursor: pointer; }
+.mini-rate:hover { opacity: 1; color: var(--accent); }
+.mini-rate button:hover { transform: scale(1.2); }
+/* Long text: glide to the end, pause, glide back (miniplayer.js sets --shift and --secs). */
+.is-long > span { animation: mini-marquee var(--secs, 8s) ease-in-out 1.5s infinite alternate; }
+@keyframes mini-marquee { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(var(--shift)); } }
+@media (prefers-reduced-motion: reduce) { .is-long > span { animation: none; } .mini-title, .mini-artist { text-overflow: ellipsis; } }
+.mini-progress { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 4px; }
+.mini-time { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.mini-bar { position: relative; height: 14px; cursor: pointer; }
+.mini-bar::before { content: ""; position: absolute; inset: 5px 0; border-radius: 4px; background: var(--line-strong); }
+.mini-fill { position: absolute; left: 0; top: 5px; bottom: 5px; width: 0; border-radius: 4px; background: var(--accent); }
+.mini-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.mini-controls { display: flex; align-items: center; gap: 4px; }
+.mini-btn, .mini-play { display: inline-grid; place-items: center; border: 0; cursor: pointer; color: var(--text); background: transparent; border-radius: 999px; font-family: inherit; }
+.mini-btn { width: 34px; height: 34px; color: var(--text-2); }
+.mini-btn:hover { color: var(--text); background: var(--raised-2); }
+.mini-play { width: 44px; height: 44px; background: var(--accent); color: var(--on-accent); }
+.mini-play:hover { box-shadow: 0 0 0 4px var(--accent-wash); }
+.mini-btn i, .mini-play i { font-size: 1.2rem; }
+.mini-play i { font-size: 1.35rem; }
+.mini-sound { display: flex; align-items: center; gap: 2px; }
+.mini-volume { -webkit-appearance: none; appearance: none; width: 110px; height: 14px; margin: 0; background: transparent; cursor: pointer; }
+.mini-volume::-webkit-slider-runnable-track { height: 4px; border-radius: 4px;
+  background: linear-gradient(90deg, var(--text) var(--fill, 80%), var(--line-strong) var(--fill, 80%)); }
+.mini-volume::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--text); border: 0; }
+.mini-volume:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* Right-click menu inside the pop-out (contextmenu.js, menu.css). The window is
+   small: the menu scrolls inside it and a submenu (Rate, playlists) opens in
+   place under its item instead of beside it. */
+.cmenu { max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; min-width: 200px; }
+.cmenu-sub > .cmenu-panel, .cmenu-sub > .cmenu-panel.is-left {
+  position: static; max-height: none; min-width: 0; margin: 0 0 4px 14px; padding: 2px;
+  border: 0; border-left: 2px solid var(--line-strong); border-radius: 0; box-shadow: none; background: none;
+}

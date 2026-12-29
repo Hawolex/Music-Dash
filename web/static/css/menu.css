@@ -1,0 +1,119 @@
+/* Context menu (contextmenu.js) and the multi-selection bar of track tables
+   (tracktable.js). Same surfaces and tokens as the rest of the app. */
+
+.cmenu {
+  position: fixed; z-index: var(--z-toast); min-width: 230px; max-width: 320px;
+  display: grid; padding: 4px; background: var(--raised-2); border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel); box-shadow: var(--shadow); font-size: var(--fs-sm);
+}
+.cmenu-title { padding: 6px 10px 4px; font-size: var(--fs-xs); color: var(--text-3); max-width: 300px; }
+.cmenu-item {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; text-align: left;
+  background: none; border: 0; color: var(--text); padding: 8px 10px; border-radius: calc(var(--r-panel) - 4px);
+  cursor: pointer; font: inherit; line-height: 1.2;
+}
+.cmenu-item:hover, .cmenu-item:focus-visible { background: var(--accent-wash); outline: none; }
+.cmenu-item[disabled] { opacity: .5; cursor: default; }
+.cmenu-item.is-danger { color: var(--danger, #e5534b); }
+.cmenu-item > i { font-size: 1.1em; flex: 0 0 auto; }
+.cmenu-gap { width: 1.1em; flex: 0 0 auto; }
+.cmenu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmenu-note { color: var(--text-3); font-size: var(--fs-xs); flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+div.cmenu-note { padding: 8px 10px; }
+.cmenu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+/* An element with a menu (attachMenu): a long-press opens ours, not Safari's
+   link preview. */
+.has-menu, .has-menu a { -webkit-touch-callout: none; }
+
+/* Submenu: opens beside its item; stays open while the pointer is on either,
+   and after a click or tap on the item (is-open, contextmenu.js). */
+.cmenu-sub { position: relative; }
+.cmenu-sub > .cmenu-panel { position: absolute; left: calc(100% - 4px); top: -4px; display: none; max-height: 60vh; overflow-y: auto; }
+.cmenu-sub > .cmenu-panel.is-left { left: auto; right: calc(100% - 4px); }
+.cmenu-sub:hover > .cmenu-panel, .cmenu-sub:focus-within > .cmenu-panel, .cmenu-sub.is-open > .cmenu-panel { display: grid; }
+
+/* Stacked menu (phones, narrow windows): no room beside the menu, so a submenu
+   opens in place under its item, by tap or keyboard only, and the menu scrolls. */
+.cmenu.is-stacked { max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow: hidden auto; overscroll-behavior: contain; }
+/* The menu keeps its width: what is inside a panel shrinks to fit it. */
+.cmenu.is-stacked > .cmenu-sub, .cmenu.is-stacked .cmenu-panel > * { min-width: 0; }
+.cmenu.is-stacked .cmenu-sub > .cmenu-panel {
+  position: static; max-height: none; min-width: 0; max-width: none; margin: 0 0 4px 14px; padding: 2px;
+  border: 0; border-left: 2px solid var(--line-strong); border-radius: 0; box-shadow: none; background: none;
+}
+.cmenu.is-stacked .cmenu-sub:not(.is-open):not(:focus-within) > .cmenu-panel { display: none; }
+.cmenu.is-stacked .cmenu-sub.is-open > .cmenu-item > i:last-child { transform: rotate(90deg); }
+
+/* "New playlist" typed inside the menu. */
+.cmenu-new { display: flex; align-items: center; gap: var(--s1); padding: 4px 6px; }
+.cmenu-new > i { color: var(--text-3); }
+.cmenu-input {
+  flex: 1 1 auto; min-width: 0; font: inherit; color: var(--text); background: var(--raised);
+  border: 1px solid var(--line-strong); border-radius: var(--r-pill); padding: 6px 10px;
+}
+.cmenu-input:focus { outline: none; border-color: var(--accent); }
+
+/* Touch screens: rows tall enough for a finger, and a 16px field so Safari on
+   iPhone does not zoom the page when the "new playlist" name is typed.
+   (After the rules above: same weight, so the later one wins.) */
+@media (pointer: coarse) {
+  .cmenu-item { padding-block: 11px; }
+  .cmenu-input { font-size: 16px; }
+}
+
+/* Selected rows in a track table (click, Ctrl+click, Shift+click). */
+.tracks tr.is-selected { background: color-mix(in oklab, var(--accent) 14%, transparent); }
+/* Pick mode (touch): every row shows it can be tapped on or off. */
+.tracks.is-picking tbody tr { box-shadow: inset 3px 0 0 var(--line); }
+.tracks.is-picking tbody tr.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
+.tracks tr.is-selected .t-title { color: var(--accent-ink); }
+.tracks tbody tr { user-select: none; }
+
+/* Floating bar for the selection, above the player bar. */
+.selbar {
+  position: fixed; left: 50%; bottom: calc(var(--player-h, 84px) + 16px); transform: translateX(-50%);
+  z-index: var(--z-toast); display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; justify-content: center;
+  padding: 8px 12px; background: var(--raised-2); border: 1px solid var(--line-strong); border-radius: var(--r-pill);
+  box-shadow: var(--shadow); font-size: var(--fs-sm); max-width: calc(100vw - 32px);
+}
+.selbar-count { font-weight: 600; padding: 0 6px; white-space: nowrap; }
+/* Phones: the pick bars (song tables, queue panel, playlist editor) get tighter
+   buttons so five of them fit on two short rows. */
+@media (max-width: 480px) {
+  .selbar, .queue-pick-bar, .pl-cur-bar { gap: 4px; }
+  .selbar .btn-small, .queue-pick-bar .btn-small, .pl-cur-bar .btn-small { height: 28px; padding: 0 var(--s2); font-size: var(--fs-xs); gap: 4px; }
+  .selbar-count, .queue-pick-bar > span, .pl-cur-bar .pl-hint { flex-basis: 100%; text-align: center; font-size: var(--fs-xs); }
+}
+@media (max-width: 860px) {
+  .selbar { bottom: calc(var(--tabbar-h, 56px) + var(--player-h, 64px) + 12px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Restored: this block was lost in the podcast page redesign (71023e0a), which left
+   the menu unpositioned at the end of the page, so the row button looked dead. */
+/* "Add to playlist" menu, fixed next to the button that opened it. */
+.pl-menu { position: fixed; z-index: var(--z-toast); width: 260px; max-height: min(420px, 70vh); display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto; padding: var(--s2); border-radius: var(--r-panel);
+  background: var(--raised); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
+.pl-menu-head { padding: 4px var(--s2) var(--s2); font-size: var(--fs-xs); font-weight: 600; color: var(--text-3);
+  text-transform: uppercase; letter-spacing: 0.06em; }
+.pl-menu-list { display: grid; gap: 2px; overflow: auto; }
+.pl-menu-note { padding: var(--s2); font-size: var(--fs-sm); color: var(--text-2); }
+.pl-menu-item { display: flex; align-items: center; gap: var(--s2); width: 100%; padding: 8px var(--s2);
+  border-radius: var(--r-sleeve); text-align: left; color: var(--text); font-size: var(--fs-sm); }
+.pl-menu-item:hover, .pl-menu-item:focus-visible { background: var(--raised-2); }
+.pl-menu-item i { color: var(--text-3); font-size: 1.1rem; }
+.pl-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-menu-count { font-size: var(--fs-xs); color: var(--text-3); }
+/* The "new playlist" field under the lists (the same form as in the right-click menu). */
+.pl-menu > .cmenu-new { min-width: 0; margin-top: 4px; padding: var(--s2) 2px 2px; box-shadow: inset 0 1px 0 var(--line); }
+
+/* Every text field and select on a touch screen: iOS zooms the whole page in
+   when a focused field has text under 16px and leaves it zoomed, which pushes
+   the tab bar and the player partly off the screen. In the last stylesheet and
+   with the element in the selector, so it wins over each field's own size;
+   fields that are larger than 16px keep their size (second rule). */
+@media (pointer: coarse) {
+  input.input, select.select, textarea.sql-editor, .login-form input.input { font-size: 16px; }
+  input.input.profile-rename, input.input.pl-find-q { font-size: var(--fs-md); }
+}

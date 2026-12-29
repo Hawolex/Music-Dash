@@ -1,0 +1,194 @@
+/* Login screen, letter avatars, the rail's user chip and the profile page. */
+
+/* ---- login */
+/* Full-viewport overlay above the shell and player, below toasts. */
+.login {
+  position: fixed; inset: 0; z-index: 35;
+  display: grid; place-items: center; align-content: center; gap: var(--s4);
+  padding: var(--s5);
+  overflow: auto;
+  background:
+    radial-gradient(ellipse 70% 60% at 15% 0%, rgb(var(--ambient) / 0.22), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 95% 100%, var(--accent-wash), transparent 70%),
+    var(--ground);
+}
+body.is-locked { overflow: hidden; }
+.login-card {
+  width: min(100%, 400px);
+  display: grid; gap: var(--s5);
+  padding: var(--s6);
+  border-radius: 20px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line), var(--shadow);
+  animation: view-in 420ms var(--ease-out) both;
+}
+.login-brand { display: flex; align-items: center; gap: var(--s3); }
+.login-brand .brand-disc { width: 38px; height: 38px; }
+.login-brand .brand-word { font-size: 2.1rem; }
+.login-sub { margin: calc(-1 * var(--s3)) 0 0; color: var(--text-2); }
+.login-form { display: grid; gap: var(--s4); }
+.login-form .input { height: 44px; font-size: var(--fs-base); }
+.login-submit { height: 44px; justify-content: center; }
+.login-error, .form-error {
+  display: flex; align-items: flex-start; gap: var(--s2);
+  margin: 0; font-size: var(--fs-sm); color: var(--danger); line-height: 1.4;
+}
+.login-error i, .form-error i { font-size: 1.1rem; flex: none; margin-top: 1px; }
+.login-sso { display: grid; gap: var(--s4); }
+.login-sso .btn { justify-content: center; }
+.login-divider {
+  display: flex; align-items: center; gap: var(--s3);
+  color: var(--text-3); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.08em;
+}
+.login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
+.login-foot { margin: 0; font-size: var(--fs-xs); color: var(--text-3); text-align: center; }
+@media (max-width: 480px) {
+  .login { padding: var(--s4); align-content: start; padding-top: 12vh; }
+  .login-card { padding: var(--s5); }
+}
+
+/* ---- avatars */
+.avatar {
+  display: inline-grid; place-items: center; flex: none;
+  border-radius: 50%;
+  font-weight: 700; line-height: 1; color: #fff;
+  background: linear-gradient(145deg, hsl(var(--hue) 42% 54%), hsl(var(--hue) 40% 36%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 0 0 1px rgb(0 0 0 / 0.15);
+  user-select: none;
+}
+.avatar-sm { width: 28px; height: 28px; font-size: var(--fs-sm); }
+.avatar-lg { width: 84px; height: 84px; font-size: 2.4rem; font-stretch: var(--stretch-tight); }
+:root[data-theme="light"] .avatar { background: linear-gradient(145deg, hsl(var(--hue) 40% 48%), hsl(var(--hue) 38% 34%)); }
+
+/* ---- user chip */
+.user-chip-btn {
+  display: flex; align-items: center; gap: var(--s3);
+  width: 100%; padding: 6px var(--s3) 6px 6px;
+  border-radius: var(--r-pill);
+  color: var(--text); text-align: left;
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.user-chip-btn:hover { background: var(--raised); }
+.user-chip-text { display: grid; min-width: 0; line-height: 1.2; }
+.user-chip-name { font-weight: 600; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-chip-role { font-size: var(--fs-xs); color: var(--accent-ink); text-transform: uppercase; letter-spacing: 0.06em; }
+.user-chip-btn > i { margin-left: auto; color: var(--text-3); font-size: 1rem; }
+/* ---- profile */
+.profile-page { display: grid; gap: var(--s5); }
+.profile-page .page-head { margin-bottom: 0; }
+.profile-body { display: grid; gap: var(--s5); }
+.profile-hero { padding: var(--s6); gap: var(--s5); background: linear-gradient(135deg, var(--raised) 0%, var(--ground-deep) 100%); }
+.profile-hero-row { display: flex; align-items: center; gap: var(--s5); }
+.profile-hero-text { display: grid; gap: var(--s2); min-width: 0; }
+.profile-hero-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.profile-meta { margin: 0; color: var(--text-2); font-size: var(--fs-sm); }
+.role-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 9px; border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); white-space: nowrap;
+}
+.role-badge.is-admin { color: var(--accent-ink); border-color: currentColor; background: var(--accent-wash); }
+.role-badge.is-sso { color: var(--ok-ink, var(--series-3)); border-color: currentColor; }
+.role-badge + .role-badge { margin-left: 4px; }
+a.ipod-stat { color: inherit; transition: box-shadow var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out); }
+a.ipod-stat:hover { box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--raised-2); }
+.profile-favs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Rows shared by the iPod and playlist lists */
+.profile-list { display: grid; gap: 2px; }
+.profile-row {
+  display: flex; align-items: center; gap: var(--s3);
+  padding: 8px var(--s3); border-radius: 10px;
+  color: var(--text);
+}
+a.profile-row:hover { background: var(--raised-2); }
+.profile-row > i { color: var(--text-3); font-size: 1.15rem; flex: none; }
+.profile-row > i:last-child { margin-left: auto; font-size: 0.9rem; }
+.profile-row-main { display: grid; min-width: 0; flex: 1 1 auto; }
+.profile-row-title { font-weight: 600; }
+.profile-guid { font-family: var(--font-code); font-size: var(--fs-xs); color: var(--text-3); letter-spacing: 0.04em; user-select: all; }
+
+/* My iPods */
+.profile-devices { display: grid; gap: var(--s3); }
+.profile-device {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s4);
+  padding: var(--s3) var(--s4); border-radius: 10px;
+  background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line);
+}
+.profile-device-main { display: grid; gap: 2px; min-width: 0; }
+.profile-device-name { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.profile-device-name > i { color: var(--accent-ink); font-size: 1.2rem; }
+.profile-device-name .profile-row-title { font-size: var(--fs-md); }
+.profile-pencil { width: 30px; height: 30px; font-size: 1rem; }
+.profile-device:not(:hover) .profile-pencil:not(:focus-visible) { opacity: 0.45; }
+.profile-rename { height: 32px; font-size: var(--fs-md); font-weight: 600; width: min(100%, 280px); }
+/* Future theme: each iPod with the drawing of its model, the model in words, and its actions as buttons. */
+.profile-device-art { display: grid; place-items: center; width: 64px; }
+.profile-device-art img { max-width: none; filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.35)); }
+.profile-device-main.has-art { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s4); }
+.profile-device-main.has-art > .profile-device-art { grid-column: 1; grid-row: 1 / span 4; align-self: center; }
+.profile-device-main.has-art > :not(.profile-device-art) { grid-column: 2; }
+.profile-device-model { font-size: var(--fs-sm); color: var(--text); }
+.profile-device-tools { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.profile-forget:hover { color: var(--danger); border-color: var(--danger); }
+
+/* Security */
+.pw-form { display: grid; gap: var(--s3); max-width: 380px; }
+.pw-form .field[hidden] { display: none; }
+.profile-note { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--fs-xs); color: var(--text-3); }
+.profile-note i { font-size: 1rem; }
+
+/* Music apps (Subsonic app password) */
+.app-body { display: grid; gap: var(--s3); max-width: 420px; margin-top: var(--s3); }
+.app-cred { display: flex; align-items: center; gap: var(--s2); }
+.app-cred .input { font-family: var(--mono, ui-monospace, monospace); }
+.app-note { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--fs-sm); }
+.app-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+/* Admin: users */
+.users-table-wrap { overflow-x: auto; margin: 0 calc(-1 * var(--s2)); padding: 0 var(--s2); }
+.users-table { width: 100%; font-size: var(--fs-sm); }
+.users-table th {
+  text-align: left; font-weight: 500; color: var(--text-3);
+  padding: 8px var(--s3); border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.users-table td { padding: 8px var(--s3); vertical-align: middle; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.users-table tbody tr:last-child td { border-bottom: 0; }
+.users-table tbody tr:hover td { background: var(--raised-2); }
+.users-table tbody tr:hover td:first-child { border-radius: 10px 0 0 10px; }
+.users-table tbody tr:hover td:last-child { border-radius: 0 10px 10px 0; }
+.users-table .r { text-align: right; }
+.users-name { display: flex; align-items: center; gap: var(--s2); color: var(--text); }
+.users-name-text { display: grid; line-height: 1.25; }
+.users-name-text > span:first-child { font-weight: 600; }
+.users-email { font-size: var(--fs-xs); color: var(--text-3); }
+.users-actions { display: flex; justify-content: flex-end; gap: 2px; }
+.users-actions .icon-btn { width: 32px; height: 32px; font-size: 1.05rem; }
+.users-actions .icon-btn[disabled] { opacity: 0.3; pointer-events: none; }
+.users-actions .icon-btn.is-danger:hover { color: var(--danger); background: var(--danger-wash); }
+.users-table tr:not(:hover) .users-actions .icon-btn:not(:focus-visible) { opacity: 0.5; }
+.add-user {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s3);
+  align-items: end;
+  padding-top: var(--s4); border-top: 1px solid var(--line);
+}
+.add-user .switch { height: 38px; }
+.add-user .btn { height: 38px; }
+
+@media (max-width: 720px) {
+  /* Compact hero: small avatar beside the name, stats as a tight 2x2 strip. */
+  .profile-hero { padding: var(--s4); gap: var(--s4); }
+  .profile-hero-row { gap: var(--s3); }
+  .profile-hero .avatar-lg { width: 52px; height: 52px; font-size: 1.5rem; }
+  .profile-hero .ipod-hero-name { font-size: var(--fs-lg); }
+  .profile-hero .ipod-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .profile-hero .ipod-stat { padding: var(--s2) var(--s3); }
+  .profile-hero .ipod-stat-value { font-size: var(--fs-md); }
+  .profile-hero .ipod-stat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .profile-page .ipod-panel { padding: var(--s4); }
+  .profile-favs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
+  .profile-favs .ipod-stat { padding: var(--s2) var(--s3); }
+  .profile-device > .btn { width: 100%; justify-content: center; }
+  .profile-row > .pod-tag { display: none; }
+}

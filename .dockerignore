@@ -1,0 +1,5 @@
+# Build context for the indexer is the repo root: send only what it needs.
+*
+!indexer/
+!db/sql/
+**/__pycache__

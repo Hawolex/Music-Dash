@@ -1,0 +1,362 @@
+/* Reset, typography defaults and the app shell (rail + view + player). */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Touch screens: two quick taps (next, next) must not zoom the page; pinching still does. */
+html, body, a, button, input, select, textarea, summary, label { touch-action: manipulation; }
+body, h1, h2, h3, h4, p, dl, dd, ul, ol, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+img { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+a { color: inherit; text-decoration: none; }
+table { border-collapse: collapse; }
+
+body {
+  font-family: var(--font-ui);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  font-stretch: 100%;
+  background: var(--ground);
+  color: var(--text);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
+  font-kerning: normal;
+}
+
+::selection { background: var(--accent); color: var(--on-accent); }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.skip-link {
+  position: fixed; left: var(--s4); top: var(--s4);
+  z-index: var(--z-toast);
+  padding: var(--s2) var(--s4);
+  background: var(--accent); color: var(--on-accent);
+  border-radius: var(--r-pill);
+  transform: translateY(-200%);
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.skip-link:focus { transform: none; }
+
+.visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+[hidden] { display: none !important; }
+
+/* Numbers that line up in columns */
+.num { font-variant-numeric: tabular-nums; }
+
+/* ----------------------------------------------------------------- shell */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+/* The rail is a column: brand, a scrolling nav, and a foot that is always
+   visible above the player bar. Only the nav scrolls when the window is short. */
+.rail {
+  position: sticky; top: 0;
+  height: calc(100dvh - var(--player-h));
+  z-index: var(--z-rail);
+  display: flex; flex-direction: column;
+  gap: var(--s5);
+  padding: var(--s5) var(--s4) var(--s4) var(--s5);
+  border-right: 1px solid var(--line);
+  background: var(--ground-deep);
+}
+
+.brand {
+  display: flex; align-items: center; gap: var(--s3);
+  padding: var(--s1) var(--s2);
+  flex: none;
+}
+.brand-disc {
+  width: 26px; height: 26px; border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--accent) 0 26%, transparent 27%),
+    repeating-radial-gradient(circle, rgb(255 255 255 / 0.07) 0 1px, transparent 1px 3px),
+    #0f1517;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.brand-word {
+  font-size: 1.6rem;
+  font-weight: 800;
+  font-stretch: var(--stretch-display);
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.rail-nav {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; align-content: start; gap: var(--s4);
+  overflow-y: auto; overscroll-behavior: contain;
+  /* Keep the pills full width; the scrollbar lives in the right padding. */
+  margin-right: calc(-1 * var(--s3)); padding-right: var(--s3);
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+  /* A soft edge at the top or bottom while more of the menu lies beyond it:
+     the two covers scroll with the content and hide the edge at either end. */
+  background:
+    linear-gradient(var(--ground-deep) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--ground-deep) 60%) bottom / 100% 28px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, var(--line-strong), transparent) top / 100% 10px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, var(--line-strong), transparent) bottom / 100% 10px no-repeat scroll;
+}
+.rail-group { display: grid; gap: 2px; }
+.rail-group ul { display: grid; gap: 2px; }
+.rail-group-label {
+  padding: 0 var(--s3) 4px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--text-3);
+}
+.rail-nav a {
+  display: flex; align-items: center; gap: var(--s3);
+  padding: 7px var(--s3);
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  font-weight: 500;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+}
+.rail-nav i { font-size: 1.25rem; }
+.rail-nav a:hover { color: var(--text); background: var(--raised); }
+.rail-nav a[aria-current="page"] {
+  color: var(--text);
+  background: var(--raised-2);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.rail-nav a[aria-current="page"] i { color: var(--accent-ink); }
+.rail-more { display: none; }
+
+/* Foot: indexer line, 2x2 library figures, then account row + theme button. */
+.rail-foot { flex: none; display: grid; gap: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.rail-figures {
+  /* Four value/label pairs in two columns: column flow puts tracks+artists
+     left, disk+hours right, each dt directly above its dd. */
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, auto);
+  grid-auto-flow: column; column-gap: var(--s3);
+  padding: 0 var(--s3);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.rail-figures:empty { display: none; }
+.rail-figures dt { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; font-size: var(--fs-sm); line-height: 1.2; }
+.rail-figures dd { margin: 0 0 var(--s2); line-height: 1.2; }
+.rail-figures dd:last-child, .rail-figures dd:nth-child(4) { margin-bottom: 0; }
+
+.rail-account { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
+.rail-account .user-chip { flex: 1 1 auto; min-width: 0; }
+.theme-toggle { flex: none; }
+.rail-account .theme-toggle { width: 34px; height: 34px; font-size: 1.1rem; }
+
+/* Short windows: the figures go first, then the group labels, before the nav has to scroll. */
+@media (min-width: 861px) and (max-height: 820px) {
+  .rail-figures { display: none; }
+}
+@media (min-width: 861px) and (max-height: 800px) {
+  .rail { gap: var(--s4); }
+  .rail-group-label { display: none; }
+  .rail-nav { gap: var(--s2); }
+  .rail-group + .rail-group { padding-top: var(--s2); border-top: 1px solid var(--line); }
+}
+/* A laptop window (about 650 px high): tighter rows, so the whole menu still
+   fits without scrolling. */
+@media (min-width: 861px) and (max-height: 700px) {
+  .rail { gap: var(--s3); padding-top: var(--s4); }
+  .rail-nav a { padding-block: 4px; }
+  .rail-group, .rail-group ul { gap: 1px; }
+  .rail-foot { gap: var(--s2); padding-top: var(--s2); }
+}
+
+.view {
+  min-width: 0;
+  padding: var(--s6) clamp(var(--s4), 3.2vw, var(--s8)) calc(var(--player-h) + var(--s8));
+  outline: none;
+}
+.view > * { max-width: var(--content-max); margin-inline: auto; }
+
+/* A view entering after navigation: one short, quiet fade. */
+.view-enter { animation: view-in 360ms var(--ease-out) both; }
+@keyframes view-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ----------------------------------------------------------------- mobile */
+
+@media (max-width: 860px) {
+  :root { --player-h: 64px; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  /* iOS Safari moves fixed bars while the page itself scrolls (toolbar collapse,
+     rubber-band). Pin the page and scroll only the content pane instead. */
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  .shell { height: 100dvh; min-height: 0; }
+  .view {
+    height: 100dvh; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-top: var(--s5);
+    padding-bottom: calc(var(--player-h) + var(--tabbar-h) + var(--s6) + env(safe-area-inset-bottom));
+  }
+
+  /* The rail becomes a tab bar between the content and the player. */
+  .rail {
+    position: fixed; inset: auto 0 calc(var(--player-h) + env(safe-area-inset-bottom)) 0;
+    height: var(--tabbar-h);
+    display: block;
+    padding: 0;
+    border-right: 0; border-top: 1px solid var(--line);
+  }
+  .brand, .rail-foot, .rail-group-label { display: none; }
+  .rail-nav {
+    height: 100%; margin: 0; padding: 0 var(--s1);
+    display: flex; align-items: stretch; gap: 0;
+    overflow: visible; background: none;
+  }
+  .rail-group, .rail-group ul { display: contents; }
+  .rail-group li { display: none; }
+  .rail-group li.is-primary { display: block; flex: 1 1 0; min-width: 0; }
+  .rail-nav a, .rail-more {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    height: 100%; padding: 4px 2px 0;
+    border-radius: 0;
+    font-size: 11px; font-weight: 500; line-height: 1.1; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .rail-more { position: relative; flex: 1 1 0; min-width: 0; }
+  .rail-nav a:hover, .rail-more:hover { background: none; }
+  .rail-nav i, .rail-more i { font-size: 1.4rem; }
+  .rail-nav a[aria-current="page"], .rail-more[aria-current="page"] {
+    background: none; box-shadow: none; color: var(--text);
+  }
+  .rail-nav a[aria-current="page"] i, .rail-more[aria-current="page"] i { color: var(--accent-ink); }
+  .rail-nav a[aria-current="page"]::after, .rail-more[aria-current="page"]::after {
+    content: ""; display: block; width: 18px; height: 3px; margin-top: -1px;
+    border-radius: var(--r-pill); background: var(--accent);
+  }
+  .rail-nav a:not([aria-current="page"])::after, .rail-more:not([aria-current="page"])::after {
+    content: ""; display: block; height: 3px; margin-top: -1px;
+  }
+
+  /* The player's own safe-area height and padding are in components.css (it loads later). */
+  .toast { bottom: calc(var(--player-h) + var(--tabbar-h) + var(--s4) + env(safe-area-inset-bottom)); }
+
+  /* The floating avatar from profile.css is retired: the account row lives in the More sheet. */
+  .rail .user-chip { display: none; }
+  .view .page-head { padding-right: 0; }
+}
+
+/* ----------------------------------------------------------------- "More" sheet (phones) */
+
+.nav-sheet { position: fixed; inset: 0; z-index: var(--z-sheet); }
+.nav-sheet-scrim {
+  position: absolute; inset: 0;
+  background: rgb(8 14 16 / 0.55);
+  animation: sheet-scrim-in var(--t-med) var(--ease-out) both;
+}
+.nav-sheet-panel {
+  position: absolute; inset: auto 0 0 0;
+  max-height: calc(100dvh - var(--s8));
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: var(--ground-deep);
+  box-shadow: 0 -1px 0 var(--line), var(--shadow);
+  animation: sheet-in var(--t-med) var(--ease-spring) both;
+}
+.nav-sheet-handle { width: 36px; height: 4px; margin: 0 auto var(--s3); border-radius: var(--r-pill); background: var(--line-strong); }
+.nav-sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1) var(--s2); }
+.nav-sheet-grid a, .nav-sheet-grid .theme-toggle {
+  display: flex; align-items: center; gap: var(--s3);
+  width: 100%; min-height: 48px; padding: var(--s2) var(--s3);
+  border-radius: var(--r-panel);
+  color: var(--text-2); font-weight: 500; font-size: var(--fs-sm); text-align: left;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.nav-sheet-grid i { font-size: 1.3rem; flex: none; }
+.nav-sheet-grid .rail-badge { position: static; margin-left: auto; }
+.nav-sheet-grid a[aria-current="page"] { color: var(--text); background: var(--raised-2); box-shadow: inset 0 0 0 1px var(--line-strong), inset 3px 0 0 var(--accent); }
+.nav-sheet-grid a[aria-current="page"] i { color: var(--accent-ink); }
+/* Indexer status under the grid: the rail foot's line, at a size for thumbs. */
+.nav-sheet-sync { margin-top: var(--s3); padding: var(--s3) var(--s3) 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.nav-sheet-sync .sync-line { min-height: 36px; }
+.nav-sheet-sync .sync-now { width: 36px; height: 36px; margin-left: auto; font-size: 1.1rem; }
+.nav-sheet-account { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); }
+/* (profile.css still carries phone rules for the old floating avatar; these are more specific.) */
+.nav-sheet-account .user-chip-btn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s3); padding: 6px var(--s3) 6px 6px; border-radius: var(--r-pill); color: var(--text); background: none; box-shadow: none; }
+.nav-sheet-account .user-chip-text { display: grid; }
+.nav-sheet-account .user-chip-btn > i { display: block; }
+.nav-sheet-account .user-chip-btn:hover { background: var(--raised); }
+.nav-sheet-account .user-chip-hint { margin-left: auto; font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.nav-sheet-account .user-chip-btn > i { color: var(--text-3); font-size: 1rem; }
+.nav-sheet-account .user-chip-logout { flex: none; }
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes sheet-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+/* Desktop never shows the sheet, even if the hash changes while resizing. */
+@media (min-width: 861px) { .nav-sheet { display: none !important; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* What only the Future theme shows (the Home entry, shuffle and repeat in the
+   player bar) is hidden everywhere else, so Original stays as it was. */
+:root:not([data-theme="future"]) .future-only { display: none !important; }
+
+/* Indexer status in the rail foot (js/syncstatus.js). */
+.sync-status {
+  display: grid; gap: 6px;
+  padding: 0 var(--s3);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.sync-line { display: flex; align-items: center; gap: var(--s2); min-height: 24px; font-variant-numeric: tabular-nums; }
+.sync-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-dot {
+  width: 6px; height: 6px; flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.sync-line.is-busy { color: var(--text-2); }
+.sync-line.is-busy .sync-dot { background: var(--accent); animation: sync-pulse 1.4s ease-in-out infinite; }
+.sync-line.is-error { color: var(--accent-ink); }
+.sync-line.is-error .sync-dot { background: var(--accent); }
+.sync-detail { overflow-wrap: anywhere; }
+.sync-bar {
+  position: relative; display: block; height: 2px; overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--line-strong);
+}
+.sync-bar > span {
+  position: absolute; inset: 0 auto 0 0;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 600ms var(--ease-out);
+}
+.sync-bar[data-indeterminate="true"] > span { width: 30%; animation: sync-slide 1.6s var(--ease-out) infinite; }
+@keyframes sync-pulse { 50% { opacity: 0.35; } }
+@keyframes sync-slide { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-line.is-busy .sync-dot, .sync-bar[data-indeterminate="true"] > span { animation: none; }
+}
+
+/* Queue badge on the iPod nav item (and the More tab on phones), fed by ipod/queue.js. */
+.rail-nav a { position: relative; }
+.rail-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill);
+  display: inline-grid; place-items: center; font-size: var(--fs-xs); font-weight: 650; font-variant-numeric: tabular-nums;
+  background: var(--accent); color: var(--on-accent); }
+.rail-badge[hidden] { display: none; }
+@media (max-width: 860px) { .rail-badge { position: absolute; top: 2px; right: 8px; margin: 0; } }

@@ -1,0 +1,219 @@
+/* Design tokens for Crate.
+ *
+ * Palette: "listening room". A cool slate-teal ground (light: mineral grey),
+ * one amber accent borrowed from a VU-meter needle, and an "ambient" colour
+ * that each artist/album page samples from its cover art.
+ *
+ * Shape rule: album covers 4px (sleeves), artist portraits round, panels and
+ * inputs 12px, every interactive button or chip a full pill.
+ */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("../vendor/archivo-latin.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("../vendor/archivo-latin-ext.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("../vendor/archivo-latin-italic.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../vendor/jetbrains-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../vendor/jetbrains-mono-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root {
+  /* Type */
+  --font-ui: "Archivo", "Arial Narrow", system-ui, sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+  --fs-xs: 0.75rem;     /* 12 */
+  --fs-sm: 0.8125rem;   /* 13 */
+  --fs-base: 0.9375rem; /* 15 */
+  --fs-md: 1.0625rem;   /* 17 */
+  --fs-lg: 1.3125rem;   /* 21 */
+  --fs-xl: 1.75rem;     /* 28 */
+  --fs-2xl: 2.5rem;     /* 40 */
+  --fs-display: clamp(2.75rem, 1.6rem + 4.4vw, 6rem);
+  --stretch-display: 68%;
+  --stretch-tight: 84%;
+
+  /* Space (4px base) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+  --s6: 32px; --s7: 48px; --s8: 64px; --s9: 96px;
+
+  /* Shape */
+  --r-sleeve: 4px;
+  --r-panel: 12px;
+  --r-pill: 999px;
+
+  /* Layout */
+  --rail-w: 232px;
+  --player-h: 84px;
+  --tabbar-h: 56px;         /* phones: the bottom tab bar above the player */
+  --content-max: 1360px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-fast: 160ms;
+  --t-med: 320ms;
+
+  /* Z layers */
+  --z-sticky: 10;
+  --z-rail: 20;
+  --z-player: 30;
+  --z-sheet: 34;            /* phones: the "More" sheet, above the player, below login */
+  --z-toast: 40;
+
+  /* Dark is the default room. */
+  color-scheme: dark;
+  --ground: #1a2327;
+  --ground-deep: #141c1f;
+  --raised: #212c31;
+  --raised-2: #28353b;
+  --line: rgb(214 236 240 / 0.09);
+  --line-strong: rgb(214 236 240 / 0.18);
+  --text: #e6ebe9;
+  --text-2: #a3b1b3;
+  --text-3: #7b8b8f;
+  --accent: #f2b544;
+  --accent-ink: #f5c467;      /* accent used as text/icon on the ground */
+  --on-accent: #241a05;
+  --accent-wash: rgb(242 181 68 / 0.12);
+  --danger: #f08a7a;
+  --danger-wash: rgb(240 138 122 / 0.12);
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 18px 40px -18px rgb(5 14 17 / 0.7);
+  --ambient: 82 120 128;      /* rgb triplet, replaced per page from cover art */
+
+  /* Chart roles (dataviz reference palette, dark steps) */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-ink-1: #0b1622;
+  --series-ink-2: #1c0c03;
+  --series-ink-3: #03201a;
+  --bar: #f2b544;
+  --grid: rgb(214 236 240 / 0.08);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #e3e9e8;
+  --ground-deep: #d7dfde;
+  --raised: #f2f5f4;
+  --raised-2: #e9eeed;
+  --line: rgb(22 48 54 / 0.11);
+  --line-strong: rgb(22 48 54 / 0.22);
+  --text: #13222a;
+  --text-2: #43565c;
+  --text-3: #56676c;
+  --accent: #eaa52c;
+  --accent-ink: #8a5600;
+  --on-accent: #241a05;
+  --accent-wash: rgb(234 165 44 / 0.16);
+  --danger: #b43b2b;
+  --danger-wash: rgb(180 59 43 / 0.1);
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 18px 40px -22px rgb(22 48 54 / 0.35);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-ink-1: #ffffff;
+  --series-ink-2: #1c0c03;
+  --series-ink-3: #03201a;
+  --bar: #b57a0a;
+  --grid: rgb(22 48 54 / 0.09);
+}
+
+/* "Future": the second look, chosen in the theme menu ("Original" is the
+ * listening room above, dark or light). A night-indigo ground lit by a violet
+ * glow, gold for everything that acts, green for "in order". Type runs at its
+ * normal width here; the condensed display cut belongs to Original. */
+:root[data-theme="future"] {
+  color-scheme: dark;
+  --ground: #0a0d24;
+  --ground-deep: #070919;
+  --raised: #131839;
+  --raised-2: #1c2251;
+  --line: rgb(150 160 255 / 0.14);
+  --line-strong: rgb(150 160 255 / 0.28);
+  --text: #f3f4fc;
+  --text-2: #b9bedd;
+  --text-3: #8990b8;
+  --accent: #f9c31f;
+  --accent-ink: #fbcd45;
+  --on-accent: #1b1400;
+  --accent-wash: rgb(249 195 31 / 0.14);
+  --danger: #ff8573;
+  --danger-wash: rgb(255 133 115 / 0.13);
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 24px 48px -24px rgb(2 3 16 / 0.9);
+  --ambient: 110 70 230;
+  --series-1: #7b93ff;
+  --series-2: #f9c31f;
+  --series-3: #37d67e;
+  --series-ink-1: #070919;
+  --series-ink-2: #1b1400;
+  --series-ink-3: #03201a;
+  --bar: #f9c31f;
+  --grid: rgb(150 160 255 / 0.1);
+  --stretch-display: 100%;
+  --stretch-tight: 100%;
+  --r-panel: 16px;
+  /* Only this theme has them: the glow and the "in order" green. */
+  --violet: #7a45ff;
+  --ok: #37d67e;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --ground: #e3e9e8;
+    --ground-deep: #d7dfde;
+    --raised: #f2f5f4;
+    --raised-2: #e9eeed;
+    --line: rgb(22 48 54 / 0.11);
+    --line-strong: rgb(22 48 54 / 0.22);
+    --text: #13222a;
+    --text-2: #43565c;
+    --text-3: #56676c;
+    --accent: #eaa52c;
+    --accent-ink: #8a5600;
+    --on-accent: #241a05;
+    --accent-wash: rgb(234 165 44 / 0.16);
+    --danger: #b43b2b;
+    --danger-wash: rgb(180 59 43 / 0.1);
+    --shadow: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 18px 40px -22px rgb(22 48 54 / 0.35);
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
+    --series-ink-1: #ffffff;
+    --series-ink-2: #1c0c03;
+    --series-ink-3: #03201a;
+    --bar: #b57a0a;
+    --grid: rgb(22 48 54 / 0.09);
+  }
+}
