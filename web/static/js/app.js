@@ -91,15 +91,20 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------------------------------------------------------------- rail figures
+/** Release notes of every version, on the project's site. */
+const NOTES_URL = "https://musicdash.app/notes.html";
 /** Fetch the library totals (tracks, artists, bytes on disk, playing time) and
- *  show them in the rail, with the release that runs under them (and "Update
- *  available" when git.skui.io has a newer one). A failed
- *  request leaves them as they were. */
+ *  show them in the rail, with the release that runs under them (a link to its
+ *  release notes on musicdash.app, and "Update available" when git.skui.io has a
+ *  newer one). A failed request leaves them as they were. */
 function loadFigures() {
   api.get("summary").then((s) => {
     const line = document.getElementById("rail-version");
     if (s.version) {
-      mount(line, h("span", `Music Dash v.${s.version}`));
+      const tag = `v.${s.version}`;
+      mount(line, h("span", "Music Dash ",
+        h("a.rail-ver", { href: `${NOTES_URL}#r-${s.version.replace(/\./g, "-")}`, target: "_blank", rel: "noopener",
+          title: `What's new in ${tag}` }, tag)));
       line.hidden = false;
       api.get("update").then((u) => {
         if (u.newer) line.append(h("a.rail-update", { href: u.url, target: "_blank", rel: "noopener",

@@ -9,6 +9,17 @@ Amperfy and others) set up with your password for the web site stops working aft
 this update. Make an app password under Your profile → Music apps and enter it in the
 app instead. Apps already using an app password are not affected.
 
+**Fix, same version (2026-12-30 04:30):** the `v.0.30.12.26` and `latest` images were
+built again with two small changes; `docker compose pull && docker compose up -d` gets them.
+
+- **Admins can add or change a user's e-mail afterwards** (Users: the envelope
+  button or right-click). Setup said this was possible, but until now an e-mail
+  could only be given when the user was made.
+- **The version in the side bar links to its release notes** on musicdash.app,
+  the project's new site (also linked at the top of the README).
+
+**In this release:**
+
 - **Setup screen on the first visit.** Make the admin account in the browser (open
   for 15 minutes after start), choose what may go online and a theme. No password
   in `.env` any more; `MD_ADMIN_PASSWORD` still works for scripted installs.

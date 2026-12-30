@@ -152,6 +152,8 @@ body {
 /* Under the figures: the release that runs, and for admins a link when a newer one is out. */
 .rail-version { display: grid; gap: 2px; margin: 0; padding: 0 var(--s3); font-size: var(--fs-xs); color: var(--text-3); }
 .rail-version[hidden] { display: none; }
+.rail-ver { color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+.rail-ver:hover { text-decoration: underline; }
 .rail-update { display: inline-flex; align-items: center; gap: 4px; justify-self: start; color: var(--accent-ink); font-weight: 600; }
 .rail-update:hover { text-decoration: underline; }
 

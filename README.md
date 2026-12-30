@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://musicdash.app"><b>🌐 musicdash.app</b></a> ·
   <a href="#-quick-start"><b>Quick start</b></a> ·
   <a href="#-a-look-around"><b>Screenshots</b></a> ·
   <a href="docs/install.md"><b>Install guide</b></a> ·

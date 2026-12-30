@@ -65,12 +65,14 @@ export function usersSection(me) {
       h("td", h("div.users-actions",
         u.locked ? act("Unlock", "lock-open", () => unlock(u)) : null,
         act("Reset password", "key", () => resetPassword(u)),
+        act(u.email ? "Change e-mail" : "Add e-mail", "envelope-simple", () => changeEmail(u)),
         act(u.is_admin ? "Remove admin" : "Make admin", u.is_admin ? "shield-slash" : "shield-check", () => toggleAdmin(u), { disabled: self }),
         act("Delete user", "trash", () => remove(u), { danger: true, disabled: self }))));
     // Right-click (long-press on touch): the same actions as the row's buttons.
     return attachMenu(tr, () => [
       u.locked ? { label: "Unlock", icon: "lock-open", note: "too many wrong passwords", onclick: () => unlock(u) } : null,
       { label: "Reset password", icon: "key", onclick: () => resetPassword(u) },
+      { label: u.email ? "Change e-mail" : "Add e-mail", icon: "envelope-simple", onclick: () => changeEmail(u) },
       { label: u.is_admin ? "Remove admin" : "Make admin", icon: u.is_admin ? "shield-slash" : "shield-check", disabled: self || null, onclick: () => toggleAdmin(u) },
       { sep: true },
       { label: "Delete user", icon: "trash", disabled: self || null, note: self ? "not yourself" : "their playlists and favourites go too", onclick: () => remove(u) },
@@ -96,6 +98,21 @@ export function usersSection(me) {
     try {
       await api.patch(`users/${u.id}`, { password: pw });
       toast(`Password for ${u.name} changed`);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  /** Ask for the user's e-mail (used to match a single sign-on login) and save
+   *  it; an empty field removes it. Reloads the table so the row shows it. */
+  async function changeEmail(u) {
+    const v = await askText({ title: `E-mail for ${u.name}`, text: "Used to match their single sign-on login. Leave it empty to remove it.",
+      type: "email", value: u.email || "", placeholder: "name@example.com" });
+    if (v === null || v === (u.email || "")) return;
+    try {
+      await api.patch(`users/${u.id}`, { email: v });
+      toast(v ? `E-mail for ${u.name} saved` : `E-mail for ${u.name} removed`);
+      load();
     } catch (err) {
       toast(err.message);
     }
