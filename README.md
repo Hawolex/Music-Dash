@@ -156,8 +156,8 @@ You need Docker with Compose and a folder of music.
 
 ```bash
 mkdir music-dash && cd music-dash
-curl -fLO https://raw.githubusercontent.com/Hawolex/Music-Dash/main/compose.yml
-curl -fL -o .env https://raw.githubusercontent.com/Hawolex/Music-Dash/main/.env.example
+curl -fLO https://musicdash.app/compose.yml
+curl -fL -o .env https://musicdash.app/.env.example
 chmod 600 .env && nano .env    # set MUSIC_DIR and DB_PASSWORD; that is all
 docker compose up -d
 ```

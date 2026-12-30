@@ -30,13 +30,16 @@ ready-made; nothing is built on your server.
 
 ```bash
 mkdir music-dash && cd music-dash
-curl -fLO https://raw.githubusercontent.com/Hawolex/Music-Dash/main/compose.yml
-curl -fL -o .env https://raw.githubusercontent.com/Hawolex/Music-Dash/main/.env.example
+curl -fLO https://musicdash.app/compose.yml
+curl -fL -o .env https://musicdash.app/.env.example
 chmod 600 .env
 nano .env             # fill in MUSIC_DIR and DB_PASSWORD; that is all
 docker compose up -d
 ```
 
+musicdash.app hands out the two files as they are on `main`. The same files are on
+git.skui.io (`https://git.skui.io/MusicDash/music-dash/raw/branch/main/compose.yml`)
+and GitHub (`https://raw.githubusercontent.com/Hawolex/Music-Dash/main/compose.yml`).
 (Or `git clone https://github.com/Hawolex/Music-Dash.git` and use the same two
 files from there. To build the images yourself, see `compose.build.yml`.)
 
