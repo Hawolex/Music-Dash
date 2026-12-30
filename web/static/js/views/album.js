@@ -2,9 +2,10 @@
 
 import { tint } from "../ambient.js";
 import { api } from "../api.js";
+import { isAdmin } from "../auth.js";
 import { askText, confirmBox } from "../dialog.js";
 import { albumItems, attachMenu } from "../contextmenu.js";
-import { cover, coverUrl, emptyState, errorBox, h, icon, mount, skeletonRows, toast } from "../dom.js";
+import { bumpCoverVersion, cover, coverUrl, emptyState, errorBox, h, icon, mount, skeletonRows, toast } from "../dom.js";
 import { bytes, duration, khz, num, plural } from "../format.js";
 import { artistHref, playQueue } from "../player.js";
 import { genreLink } from "../tiles.js";
@@ -46,15 +47,18 @@ route("album", async (view, { args, token }) => {
   const [artist = "", dir = ""] = args;
   mount(view, h("div.album-layout", h("div.skeleton", { style: { aspectRatio: "1", borderRadius: "4px" } }), skeletonRows(10)));
 
+  /** The page for an album that is not there (moved, renamed, or a link without a folder). */
+  const notFound = () => emptyState("disc", "Album not found", "The folder may have been moved or renamed.",
+    artist ? h("a.btn.btn-ghost.btn-small", { href: artistHref(artist) }, `Go to ${artist}`)
+      : h("a.btn.btn-ghost.btn-small", { href: "#/artists" }, "Browse artists"));
+  if (!artist || !dir) { mount(view, notFound()); return; }
+
   let data;
   try {
     data = await api.get("album", { artist, dir });
   } catch (err) {
     if (!isActive(token)) return;
-    mount(view, err.status === 404
-      ? emptyState("disc", "Album not found", "The folder may have been moved or renamed.",
-          h("a.btn.btn-ghost.btn-small", { href: artistHref(artist) }, `Go to ${artist}`))
-      : errorBox(err.message, () => location.reload()));
+    mount(view, err.status === 404 || err.status === 422 ? notFound() : errorBox(err, () => location.reload()));
     return;
   }
   if (!isActive(token)) return;
@@ -107,10 +111,11 @@ route("album", async (view, { args, token }) => {
         starButton("album", albumRef(artist, dir), { label: true, name: data.title }),
         addToIpodButton(() => tracks),
         addToPlaylistButton(() => tracks, { suggest: data.title }),
-        h("button.btn.btn-ghost", { type: "button", title: "Search Deezer, iTunes and MusicBrainz and save cover.jpg", onclick: findCover },
-          icon("image"), "Find cover"),
-        h("button.btn.btn-ghost", { type: "button", title: "Pick a picture from this computer (or drop one on the cover)", onclick: () => picker.click() },
-          icon("upload-simple"), "Upload cover"),
+        // Finding and uploading covers write into the music folder: admins only.
+        isAdmin() ? h("button.btn.btn-ghost", { type: "button", title: "Search Deezer, iTunes and MusicBrainz and save cover.jpg", onclick: findCover },
+          icon("image"), "Find cover") : null,
+        isAdmin() ? h("button.btn.btn-ghost", { type: "button", title: "Pick a picture from this computer (or drop one on the cover)", onclick: () => picker.click() },
+          icon("upload-simple"), "Upload cover") : null,
         // Singles and compilations: each song's own album cover.
         dir === "Mix" || variousArtists
           ? findCoversButton(() => tracks.map((t) => t.path), () => list) : null,
@@ -131,7 +136,8 @@ route("album", async (view, { args, token }) => {
       const r = await api.post("cover/fetch", { dir: `${artist}/${dir}` });
       if (r.found) {
         toast(`Cover saved (${r.source})`);
-        // Same URL as before: add a version so the browser fetches the new image.
+        // A new cover version for every cover URL, plus a one-off one here for the image shown.
+        bumpCoverVersion();
         aside.querySelectorAll("img").forEach((img) => { img.src = `${coverUrl(source, 640)}&v=${Date.now()}`; });
       } else {
         toast(r.error || "No cover found online for this album");
@@ -158,15 +164,16 @@ route("album", async (view, { args, token }) => {
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.detail || `Upload failed (${res.status})`);
       toast("Cover saved");
+      bumpCoverVersion();
       aside.querySelectorAll("img").forEach((img) => { img.src = `${coverUrl(source, 640)}&v=${Date.now()}`; });
     } catch (err) {
       toast(err.message);
     }
   }
-  const coverBox = aside.querySelector(".album-cover");
-  coverBox.addEventListener("dragover", (e) => { e.preventDefault(); coverBox.classList.add("is-drop"); });
-  coverBox.addEventListener("dragleave", () => coverBox.classList.remove("is-drop"));
-  coverBox.addEventListener("drop", (e) => {
+  const coverBox = isAdmin() ? aside.querySelector(".album-cover") : null;
+  coverBox?.addEventListener("dragover", (e) => { e.preventDefault(); coverBox.classList.add("is-drop"); });
+  coverBox?.addEventListener("dragleave", () => coverBox.classList.remove("is-drop"));
+  coverBox?.addEventListener("drop", (e) => {
     e.preventDefault(); coverBox.classList.remove("is-drop");
     const file = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
     if (file) uploadCover(file);
@@ -179,9 +186,10 @@ route("album", async (view, { args, token }) => {
   document.title = `${data.title} · ${artist} · Music Dash`;
 });
 
-// Every album: "Move album…" to a folder of your choice. Albums filed under
+// Every album, for admins: "Move album…" to a folder of your choice. Albums filed under
 // Various Artists also get: move to the main artist, or split into Mix folders.
 async function addSortButtons(slot, folder, token, isVA) {
+  if (!isAdmin()) return;   // moving files is for admins; the server says no to anybody else
   let opt;
   try {
     opt = await api.get("sort/folder", { dir: folder });

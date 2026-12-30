@@ -759,6 +759,21 @@ class Editor:
         return active
 
     @staticmethod
+    def playcount_plays(data: bytes, track_count: int) -> dict[int, tuple[int, int]]:
+        """Position -> (plays since the last sync, last played) from a Play Counts
+        file, for the songs played since then. Last played is in this database's
+        time (seconds since 1904, plus tz_offset); 0 when the iPod left it out."""
+        if not data or data[:4] != b"mhdp":
+            return {}
+        hlen, elen, count = u32(data, 4), u32(data, 8), u32(data, 12)
+        out = {}
+        for n in range(min(count, track_count)):
+            plays, last = struct.unpack_from("<II", data, hlen + n * elen)
+            if plays:
+                out[n] = (plays, last)
+        return out
+
+    @staticmethod
     def playcount_ratings(data: bytes, tracks: list) -> dict[int, int]:
         """Position -> stars (1-5) of the songs whose rating was changed on the
         iPod since the last sync. The Play Counts entry of every song played

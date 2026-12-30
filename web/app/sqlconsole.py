@@ -1,16 +1,17 @@
 """Read-only SQL console, for admins.
 
-The web role can read every table of the app, including other users' playlists,
-ratings and the login tables, so the console is admin-only (an ordinary user
-gets 403). Defence in depth against changing anything, outermost first:
-  1. the database role's sessions default to read-only transactions, and it
-     has no write grant at all on the catalogue (db/sql/web_role.sql);
-  2. each query runs on its own short-lived connection inside an explicit
+The console is admin-only (an ordinary user gets 403). Defence in depth, outermost first:
+  1. queries run as their own database role (CONSOLE_DB_USER, db/sql/web_role.sql)
+     with SELECT on the music catalogue only: users, sessions, password hashes,
+     plays, playlists and podcasts are out of reach. The role is a member of no
+     other role, so a query cannot SET ROLE its way back to the web role;
+  2. that role's sessions default to read-only transactions and it has no write grant;
+  3. each query runs on its own short-lived connection inside an explicit
      READ ONLY transaction with a statement_timeout;
-  3. only one statement per request is accepted, so a query cannot first
+  4. only one statement per request is accepted, so a query cannot first
      relax the timeout or end the read-only transaction;
-  4. a watchdog cancels the query if it still runs past the timeout;
-  5. at most SQL_MAX_ROWS rows are fetched.
+  5. a watchdog cancels the query if it still runs past the timeout;
+  6. at most sql_max_rows rows are fetched (Server settings, or SQL_MAX_ROWS in .env).
 """
 import threading
 import time
@@ -21,12 +22,15 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from .auth import require_admin
-from .config import SQL_MAX_ROWS, SQL_TIMEOUT_MS
+from . import settings
 from .guards import json_only
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
 MAX_CELL = 400  # characters per text cell sent to the browser
+# The console's own role; the indexer creates it with the web role's password
+# (CONSOLE_DB_USER in indexer/indexer/config.py: keep the two the same).
+CONSOLE_DB_USER = "musicweb_console"
 
 EXAMPLES = [
     {
@@ -57,7 +61,7 @@ EXAMPLES = [
     {
         "title": "Most singles per artist",
         "sql": "SELECT folder_artist, count(*) AS singles,\n"
-               "       round(sum(length_s) / 3600, 1) AS hours\n"
+               "       round(sum(length_s)::numeric / 3600, 1) AS hours\n"
                "FROM tracks\nWHERE album_dir = 'Mix'\n"
                "GROUP BY 1\nORDER BY singles DESC\nLIMIT 25",
     },
@@ -145,18 +149,24 @@ def examples():
     return EXAMPLES
 
 
+# SQLSTATEs of a statement that tried to write: read-only transaction, no
+# permission (the console role has no write grant).
+READ_ONLY_CODES = {"25006", "42501"}
+
+
 @router.post("/api/sql", dependencies=[Depends(json_only)])
 def run_sql(req: SqlRequest):
     """Run one statement read-only; rows (capped) or the database's error message."""
     stmt = single_statement(req.query)
     started = time.perf_counter()
+    timeout_ms, max_rows = settings.get("sql_timeout_ms"), settings.get("sql_max_rows")
     try:
-        conn = psycopg.connect("", application_name="musicweb-console", connect_timeout=5,
-                               options=f"-c statement_timeout={SQL_TIMEOUT_MS}")
+        conn = psycopg.connect("", user=CONSOLE_DB_USER, application_name="musicweb-console", connect_timeout=5,
+                               options=f"-c statement_timeout={timeout_ms}")
     except psycopg.Error:
         raise HTTPException(503, "The database is not reachable right now.")
 
-    watchdog = threading.Timer(SQL_TIMEOUT_MS / 1000 + 1, conn.cancel)
+    watchdog = threading.Timer(timeout_ms / 1000 + 1, conn.cancel)
     watchdog.start()
     try:
         with conn.transaction():
@@ -166,19 +176,23 @@ def run_sql(req: SqlRequest):
                 columns, rows, truncated = [], [], False
             else:
                 columns = [d.name for d in cur.description]
-                fetched = cur.fetchmany(SQL_MAX_ROWS + 1)
-                truncated = len(fetched) > SQL_MAX_ROWS
-                rows = [[_cell(v) for v in row] for row in fetched[:SQL_MAX_ROWS]]
+                fetched = cur.fetchmany(max_rows + 1)
+                truncated = len(fetched) > max_rows
+                rows = [[_cell(v) for v in row] for row in fetched[:max_rows]]
             raise _Rollback  # never commit, even though nothing could be written
     except _Rollback:
         pass
     except psycopg.errors.QueryCanceled:
-        return _error(f"Stopped after {SQL_TIMEOUT_MS / 1000:g} s. Add a LIMIT or narrow the WHERE clause.",
+        return _error(f"Stopped after {timeout_ms / 1000:g} s. Add a LIMIT or narrow the WHERE clause.",
                       "57014", started)
     except psycopg.Error as exc:
         diag = getattr(exc, "diag", None)
         message = (diag.message_primary if diag and diag.message_primary else str(exc)).strip()
-        return _error(message, getattr(exc, "sqlstate", None), started)
+        code = getattr(exc, "sqlstate", None)
+        # A write is refused by design: say so in plain words, not Postgres's.
+        if code in READ_ONLY_CODES:
+            message = "The console only reads: SELECT works, changes to the data are refused."
+        return _error(message, code, started)
     finally:
         watchdog.cancel()
         conn.close()
@@ -189,7 +203,7 @@ def run_sql(req: SqlRequest):
         "rows": rows,
         "row_count": len(rows),
         "truncated": truncated,
-        "max_rows": SQL_MAX_ROWS,
+        "max_rows": max_rows,
         "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
     })
 

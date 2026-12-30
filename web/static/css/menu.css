@@ -6,6 +6,9 @@
   display: grid; padding: 4px; background: var(--raised-2); border: 1px solid var(--line-strong);
   border-radius: var(--r-panel); box-shadow: var(--shadow); font-size: var(--fs-sm);
 }
+/* One column no wider than the menu: a long label or note is cut with "…"
+   instead of pushing the grey notes out past the menu's edge. */
+.cmenu, .cmenu-panel { grid-template-columns: minmax(0, 1fr); }
 .cmenu-title { padding: 6px 10px 4px; font-size: var(--fs-xs); color: var(--text-3); max-width: 300px; }
 .cmenu-item {
   display: flex; align-items: center; gap: var(--s2); width: 100%; text-align: left;
@@ -18,8 +21,13 @@
 .cmenu-item > i { font-size: 1.1em; flex: 0 0 auto; }
 .cmenu-gap { width: 1.1em; flex: 0 0 auto; }
 .cmenu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmenu-note { color: var(--text-3); font-size: var(--fs-xs); flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
-div.cmenu-note { padding: 8px 10px; }
+/* A grey note gets up to two lines before it is cut: on a narrow menu a hint
+   like "end of the play queue" stays readable instead of ending in "…". */
+.cmenu-note {
+  color: var(--text-3); font-size: var(--fs-xs); flex: 0 1 auto; max-width: 45%; text-align: right;
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere;
+}
+div.cmenu-note { padding: 8px 10px; max-width: none; text-align: left; -webkit-line-clamp: 4; line-clamp: 4; }
 .cmenu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 
 /* An element with a menu (attachMenu): a long-press opens ours, not Safari's
@@ -81,7 +89,7 @@ div.cmenu-note { padding: 8px 10px; }
 /* Phones: the pick bars (song tables, queue panel, playlist editor) get tighter
    buttons so five of them fit on two short rows. */
 @media (max-width: 480px) {
-  .selbar, .queue-pick-bar, .pl-cur-bar { gap: 4px; }
+  .selbar, .pl-cur-bar { gap: 4px; }  /* .queue-pick-bar already has 4px (queue.css loads later) */
   .selbar .btn-small, .queue-pick-bar .btn-small, .pl-cur-bar .btn-small { height: 28px; padding: 0 var(--s2); font-size: var(--fs-xs); gap: 4px; }
   .selbar-count, .queue-pick-bar > span, .pl-cur-bar .pl-hint { flex-basis: 100%; text-align: center; font-size: var(--fs-xs); }
 }

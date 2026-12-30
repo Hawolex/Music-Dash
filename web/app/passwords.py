@@ -13,7 +13,7 @@ import secrets
 N, R, P = 2 ** 14, 8, 1
 SALT_BYTES = 16
 KEY_BYTES = 32
-MIN_LENGTH = 6
+MIN_LENGTH = 10
 
 
 def _derive(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:

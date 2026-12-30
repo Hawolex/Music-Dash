@@ -15,8 +15,16 @@ exists, else to the best copy of the same song (duplicates ranking).
   POST   /api/playlists/{id}/order      {positions: old positions in the new order}
   GET    /api/playlists/{id}.m3u        extended M3U download
 
-Every playlist belongs to the logged-in user who made it: the list shows only
-mine, and another user's id is a 404 here. Writes go through one READ WRITE
+A smart playlist (`rules` set) fills itself from its rules (smartrules.py,
+smartlists.py): its songs cannot be added, removed or moved by hand (409).
+
+Every playlist belongs to the user who made it (the owner). The owner may share
+it to work on together (playlistshare.py): the people in it see it in their own
+list and may add, remove and reorder songs; only the owner renames or deletes
+it. The owner may also make it public: everyone on the server then sees and
+plays it, without changing it (`can_edit` false). Any other id is a 404 here. Each person keeps their own iPod choice for
+a shared list (`ipod`, `devices`: the owner's on the playlist, a member's on
+their playlist_members row), so the iPod sync works the same for all of them. Writes go through one READ WRITE
 transaction each (the web role is read-only by default; see
 db/sql/web_role.sql for the grants on these tables).
 """
@@ -30,8 +38,9 @@ from .auth import require_user
 from .db import fetch_all, fetch_one, write_tx
 from .ipod import hash58
 from .dupes import QUALITY
-from .sqlparts import TRACK_COLUMNS
+from .sqlparts import TRACK_COLUMNS, by_name
 from .guards import Nothing, json_only
+from . import smartrules
 
 router = APIRouter()
 
@@ -49,18 +58,55 @@ RESOLVED_ITEMS = f"""
         ORDER BY (t.path = i.ref) DESC, {QUALITY}
         LIMIT 1) r ON true"""
 
+# One playlist's totals (alias s): songs stored (items) and available (tracks),
+# length and size. Joined LATERAL per visible playlist, so only those lists' songs
+# are looked up: resolving every list's songs and then dropping the others cost
+# ~140 ms on 1,700 stored songs, even for a user with no list of their own.
+LIST_TOTALS = f"""CROSS JOIN LATERAL (
+    SELECT count(r.position) AS items, count(t.path) AS tracks,
+           coalesce(sum(t.length_s), 0) AS seconds, coalesce(sum(t.size_bytes), 0) AS bytes
+    FROM ({RESOLVED_ITEMS} WHERE i.playlist_id = p.id) r
+    LEFT JOIN tracks t ON t.path = r.path) s"""
 
 # The iPods a playlist is aimed at (GUIDs); empty = every iPod.
 DEVICES_SUB = "(SELECT coalesce(array_agg(d.guid ORDER BY d.guid), '{}'::text[]) FROM playlist_devices d WHERE d.playlist_id = p.id)"
 
 
-def _need(pid: int, user: dict) -> dict:
-    """The user's playlist header, or 404 (also for somebody else's playlist)."""
-    row = fetch_one(f"""SELECT p.id, p.name, p.ipod, p.user_id, p.created_at, p.updated_at, {DEVICES_SUB} AS devices
-                        FROM playlists p WHERE p.id = %(id)s AND p.user_id = %(uid)s""",
+# The people a playlist is shared with, as [{id, name}] by name.
+MEMBERS_SUB = """(SELECT coalesce(json_agg(json_build_object('id', u.id, 'name', u.name) ORDER BY lower(u.name)), '[]'::json)
+                  FROM playlist_members pm JOIN users u ON u.id = pm.user_id WHERE pm.playlist_id = p.id)"""
+
+# A playlist as one viewer (%(uid)s) sees it: its owner's name, whether it is
+# the viewer's own (`mine`), whether they may change its songs (`can_edit`: the
+# owner and the people it is shared with; not someone who sees it only because
+# it is public), the viewer's own iPod choice for it and who is in it.
+VIEW_COLUMNS = f"""p.id, p.name, p.user_id, p.created_at, p.updated_at, o.name AS owner, p.public, p.rules, p.rules_at,
+    (p.user_id = %(uid)s) AS mine, (p.user_id = %(uid)s OR m.user_id IS NOT NULL) AS can_edit,
+    CASE WHEN p.user_id = %(uid)s THEN p.ipod ELSE coalesce(m.ipod, false) END AS ipod,
+    CASE WHEN p.user_id = %(uid)s THEN {DEVICES_SUB} ELSE coalesce(m.devices, '{{}}') END AS devices,
+    {MEMBERS_SUB} AS members"""
+VIEW_FROM = """playlists p JOIN users o ON o.id = p.user_id
+    LEFT JOIN playlist_members m ON m.playlist_id = p.id AND m.user_id = %(uid)s"""
+# The viewer owns the list, is in it, or it is public.
+VISIBLE = "(p.user_id = %(uid)s OR m.user_id IS NOT NULL OR p.public)"
+
+
+def _need(pid: int, user: dict, owner_for: str = "", edit: bool = False, songs: bool = False) -> dict:
+    """The playlist header as this user sees it (VIEW_COLUMNS), or 404 when they
+    may not see it. With `owner_for` ("rename", "delete" ...) only the owner may
+    go on; with `edit` only the owner and the people it is shared with (someone
+    who sees it because it is public gets 403). With `songs` (adding, removing,
+    moving songs) a smart playlist is refused too: its rules choose its songs."""
+    row = fetch_one(f"SELECT {VIEW_COLUMNS} FROM {VIEW_FROM} WHERE p.id = %(id)s AND {VISIBLE}",
                     {"id": pid, "uid": user["id"]})
     if not row:
         raise HTTPException(404, "Playlist not found")
+    if owner_for and not row["mine"]:
+        raise HTTPException(403, f"Only {row['owner']}, who made this playlist, can {owner_for} it.")
+    if edit and not row["can_edit"]:
+        raise HTTPException(403, f"This is {row['owner']}'s public playlist: you can play it, or make a copy of your own to change.")
+    if songs and row["rules"] is not None:
+        raise HTTPException(409, "This is a smart playlist: its rules choose the songs. Change the rules instead.")
     return row
 
 
@@ -109,21 +155,18 @@ class PlaylistPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     ipod: bool | None = None
     devices: list[str] | None = Field(default=None, max_length=50)   # GUIDs; [] = every iPod
+    public: bool | None = None   # everyone on the server sees and plays it (owner only)
 
 
 @router.get("/api/playlists")
 def playlists(user: dict = Depends(require_user)):
-    """My playlists with song count (available / stored) and total length, by name."""
+    """My playlists and the ones shared with me, with song count (available /
+    stored) and total length, by name."""
     rows = fetch_all(
-        f"""SELECT p.id, p.name, p.ipod, p.user_id, p.created_at, p.updated_at, {DEVICES_SUB} AS devices,
-                   count(r.position) AS items, count(t.path) AS tracks,
-                   coalesce(sum(t.length_s), 0) AS seconds, coalesce(sum(t.size_bytes), 0) AS bytes
-            FROM playlists p
-            LEFT JOIN ({RESOLVED_ITEMS}) r ON r.playlist_id = p.id
-            LEFT JOIN tracks t ON t.path = r.path
-            WHERE p.user_id = %(uid)s
-            GROUP BY p.id
-            ORDER BY lower(p.name), p.id""", {"uid": user["id"]})
+        f"""SELECT {VIEW_COLUMNS}, s.items, s.tracks, s.seconds, s.bytes
+            FROM {VIEW_FROM} {LIST_TOTALS}
+            WHERE {VISIBLE}
+            ORDER BY {by_name('p.name')}, p.id""", {"uid": user["id"]})
     return {"playlists": rows}
 
 
@@ -138,14 +181,18 @@ def create(body: NewPlaylist, request: Request, user: dict = Depends(require_use
         row = conn.execute("""INSERT INTO playlists (name, user_id) VALUES (%(n)s, %(uid)s)
                               RETURNING id, name, ipod, user_id, created_at, updated_at""",
                            {"n": name, "uid": user["id"]}).fetchone()
-    return {**row, "devices": [], "items": 0, "tracks": 0, "seconds": 0, "bytes": 0}
+    return {**row, "devices": [], "owner": user["name"], "mine": True, "can_edit": True, "public": False, "members": [],
+            "rules": None, "rules_at": None,
+            "items": 0, "tracks": 0, "seconds": 0, "bytes": 0}
 
 
 @router.patch("/api/playlists/{pid:int}")
 def update(pid: int, body: PlaylistPatch, request: Request, user: dict = Depends(require_user)):
-    """Rename a playlist, switch iPod sync on or off, and/or say which of my iPods it goes to."""
+    """Rename a playlist or make it public (owner only), switch iPod sync on or off,
+    and/or say which of my iPods it goes to (everyone in a shared list for themselves)."""
     json_only(request)
-    _need(pid, user)
+    owner_for = "rename" if body.name is not None else "share" if body.public is not None else ""
+    head = _need(pid, user, owner_for=owner_for, edit=body.ipod is not None or body.devices is not None)
     devices = None
     if body.devices is not None:
         try:
@@ -158,9 +205,16 @@ def update(pid: int, body: PlaylistPatch, request: Request, user: dict = Depends
             raise HTTPException(400, "Give the playlist a name.")
         sets.append("name = %(n)s")
         params["n"] = body.name.strip()
+    if not head["mine"]:
+        # Someone in a shared list: their own iPod choice, on their member row.
+        _member_ipod(pid, user, body.ipod, devices)
+        return _need(pid, user)
     if body.ipod is not None:
         sets.append("ipod = %(i)s")
         params["i"] = body.ipod
+    if body.public is not None:
+        sets.append("public = %(pub)s")
+        params["pub"] = body.public
     if sets or devices is not None:
         with write_tx() as conn:
             if sets:
@@ -168,21 +222,36 @@ def update(pid: int, body: PlaylistPatch, request: Request, user: dict = Depends
             if devices is not None:
                 conn.execute("DELETE FROM playlist_devices WHERE playlist_id = %(id)s", {"id": pid})
                 for g in devices:
-                    # Only an iPod of mine (an admin: any known iPod); see devices.require_owned.
-                    if not conn.execute(
-                            "SELECT 1 FROM ipod_devices WHERE guid = %(g)s AND (user_id = %(uid)s OR %(admin)s)",
-                            {"g": g, "uid": user["id"], "admin": bool(user.get("is_admin"))}).fetchone():
-                        raise HTTPException(404, f"No iPod with GUID {g} is known here.")
+                    _check_device(conn, g, user)
                     conn.execute("INSERT INTO playlist_devices (playlist_id, guid) VALUES (%(id)s, %(g)s)", {"id": pid, "g": g})
                 conn.execute("UPDATE playlists SET updated_at = now() WHERE id = %(id)s", {"id": pid})
     return _need(pid, user)
 
 
+def _check_device(conn, guid: str, user: dict) -> None:
+    """404 unless the iPod is one of the user's (an admin: any known iPod); see devices.require_owned."""
+    if not conn.execute("SELECT 1 FROM ipod_devices WHERE guid = %(g)s AND (user_id = %(uid)s OR %(admin)s)",
+                        {"g": guid, "uid": user["id"], "admin": bool(user.get("is_admin"))}).fetchone():
+        raise HTTPException(404, f"No iPod with GUID {guid} is known here.")
+
+
+def _member_ipod(pid: int, user: dict, ipod: bool | None, devices: list[str] | None) -> None:
+    """Save the iPod choice of someone in a shared list (not its owner) on their member row."""
+    if ipod is None and devices is None:
+        return
+    with write_tx() as conn:
+        for g in devices or []:
+            _check_device(conn, g, user)
+        conn.execute("""UPDATE playlist_members SET ipod = coalesce(%(i)s, ipod), devices = coalesce(%(d)s, devices)
+                        WHERE playlist_id = %(id)s AND user_id = %(uid)s""",
+                     {"i": ipod, "d": devices, "id": pid, "uid": user["id"]})
+
+
 @router.delete("/api/playlists/{pid:int}")
 def delete(pid: int, request: Request, user: dict = Depends(require_user), _body: Nothing | None = None):
-    """Delete a playlist and its items."""
+    """Delete a playlist and its items (owner only: someone in a shared list leaves it instead)."""
     json_only(request)
-    _need(pid, user)
+    _need(pid, user, owner_for="delete")
     with write_tx() as conn:
         conn.execute("DELETE FROM playlists WHERE id = %(id)s", {"id": pid})
     return {"id": pid, "deleted": True}
@@ -194,6 +263,8 @@ def delete(pid: int, request: Request, user: dict = Depends(require_user), _body
 def playlist(pid: int, user: dict = Depends(require_user)):
     """One playlist: its tracks in order (TRACK_COLUMNS + position) and items whose song is gone."""
     head = _need(pid, user)
+    if smartrules.refresh_if_stale(head):
+        head = _need(pid, user)
     tracks = _resolved_tracks(pid)
     missing = fetch_all(
         f"""SELECT position, ref FROM ({RESOLVED_ITEMS} WHERE i.playlist_id = %(id)s) r
@@ -212,7 +283,7 @@ class AddTracks(BaseModel):
 def add_tracks(pid: int, body: AddTracks, request: Request, user: dict = Depends(require_user)):
     """Append library tracks; a path already in the playlist (or twice in the request) is skipped."""
     json_only(request)
-    _need(pid, user)
+    _need(pid, user, edit=True, songs=True)
     paths = list(dict.fromkeys(p for p in body.paths if p))
     rows = fetch_all("SELECT path, norm_artist, norm_title FROM tracks WHERE path = ANY(%(p)s)", {"p": paths})
     known = {r["path"]: r for r in rows}
@@ -244,7 +315,7 @@ class Positions(BaseModel):
 def remove_tracks(pid: int, body: Positions, request: Request, user: dict = Depends(require_user)):
     """Remove items by position; the rest close up (positions renumbered 0..n-1)."""
     json_only(request)
-    _need(pid, user)
+    _need(pid, user, edit=True, songs=True)
     drop = set(body.positions)
     with write_tx() as conn:
         items = _items(conn, pid)
@@ -258,7 +329,7 @@ def remove_tracks(pid: int, body: Positions, request: Request, user: dict = Depe
 def reorder(pid: int, body: Positions, request: Request, user: dict = Depends(require_user)):
     """New order, given as the current positions listed in the order they should play."""
     json_only(request)
-    _need(pid, user)
+    _need(pid, user, edit=True, songs=True)
     with write_tx() as conn:
         items = _items(conn, pid)
         by_pos = {it["position"]: it for it in items}

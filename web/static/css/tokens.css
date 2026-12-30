@@ -100,7 +100,7 @@
   --line-strong: rgb(214 236 240 / 0.18);
   --text: #e6ebe9;
   --text-2: #a3b1b3;
-  --text-3: #7b8b8f;
+  --text-3: #91a0a4;  /* 4.7:1 on --raised-2 (menus), 5.9:1 on --ground */
   --accent: #f2b544;
   --accent-ink: #f5c467;      /* accent used as text/icon on the ground */
   --on-accent: #241a05;
@@ -131,7 +131,7 @@
   --line-strong: rgb(22 48 54 / 0.22);
   --text: #13222a;
   --text-2: #43565c;
-  --text-3: #56676c;
+  --text-3: #506166;  /* 4.8:1 on --ground-deep (the rail) */
   --accent: #eaa52c;
   --accent-ink: #8a5600;
   --on-accent: #241a05;
@@ -139,7 +139,7 @@
   --danger: #b43b2b;
   --danger-wash: rgb(180 59 43 / 0.1);
   --shadow: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 18px 40px -22px rgb(22 48 54 / 0.35);
-  --series-1: #257de0;
+  --series-1: #2272cc;  /* white labels on it: 4.8:1 */
   --series-2: #f47230;
   --series-3: #00b894;
   --series-ink-1: #ffffff;
@@ -199,7 +199,7 @@
     --line-strong: rgb(22 48 54 / 0.22);
     --text: #13222a;
     --text-2: #43565c;
-    --text-3: #56676c;
+    --text-3: #506166;  /* 4.8:1 on --ground-deep (the rail) */
     --accent: #eaa52c;
     --accent-ink: #8a5600;
     --on-accent: #241a05;
@@ -207,7 +207,7 @@
     --danger: #b43b2b;
     --danger-wash: rgb(180 59 43 / 0.1);
     --shadow: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 18px 40px -22px rgb(22 48 54 / 0.35);
-    --series-1: #257de0;
+    --series-1: #2272cc;  /* white labels on it: 4.8:1 */
     --series-2: #f47230;
     --series-3: #00b894;
     --series-ink-1: #ffffff;

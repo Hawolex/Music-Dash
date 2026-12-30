@@ -16,6 +16,13 @@ export function loadPlaylists({ force = false } = {}) {
   return cache;
 }
 
+/** The playlists songs can be added to: mine and those shared with me, not
+ *  someone else's public list (that one is to play only), and not a smart
+ *  list (its rules choose its songs). */
+export async function addablePlaylists() {
+  return (await loadPlaylists()).filter((p) => p.can_edit !== false && !p.rules);
+}
+
 /** Forget the cached list and tell subscribers (call after any change). */
 export function changed() {
   cache = null;
@@ -52,7 +59,7 @@ export async function lastUsed() {
   const id = Number(localStorage.getItem(LAST_KEY));
   if (!id) return null;
   try {
-    return (await loadPlaylists()).find((p) => p.id === id) || null;
+    return (await addablePlaylists()).find((p) => p.id === id) || null;
   } catch {
     return null;
   }
@@ -174,7 +181,7 @@ export async function openPlaylistMenu(anchor, getTracks, { suggest = "" } = {})
 
   let lists = [];
   try {
-    lists = await loadPlaylists();
+    lists = await addablePlaylists();
   } catch (err) {
     if (open === mine) list.replaceChildren(h("p.pl-menu-note", err.message));
     return;

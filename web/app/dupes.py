@@ -3,7 +3,7 @@
 Within each group the copies are ranked by quality (lossless first, then a copy
 on a real album over one in a Mix/singles folder, then bit depth, sample rate,
 bitrate) so the UI can mark the copy worth keeping and show how much space the
-others take. When ALLOW_DELETE is on, the extra copies can be deleted from
+others take. When deleting is switched on (Server settings), the extra copies can be deleted from
 disk; the ranking is always recomputed here, never taken from the client.
 """
 import logging
@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .auth import require_admin
-from .config import ALLOW_DELETE, MIX_DIR, MUSIC_ROOT, may_delete, refusal
+from .config import MIX_DIR, MUSIC_ROOT, may_delete, refusal
 from .db import fetch_all, fetch_one
 from .paths import safe_path
 from .search import _escape_like
@@ -53,9 +53,9 @@ def same_song(copies: list[dict], tolerance: int = 15) -> list[dict]:
     return sorted(best, key=lambda c: c["rank"])
 
 
-@router.get("/api/duplicates")
+@router.get("/api/duplicates", dependencies=[Depends(require_admin)])
 def duplicates(
-    q: str = "",
+    q: str = Query("", max_length=200),   # ILIKE with a long pattern costs length x length
     mode: str = Query("same", pattern="^(same|versions)$"),
     page: int = Query(1, ge=1, le=10000),
     size: int = Query(40, ge=1, le=200),
@@ -156,7 +156,7 @@ def _prune_empty_dirs(path) -> None:
 def delete_duplicates(req: DeleteRequest, request: Request):
     """Delete every copy except the best one in the given groups (or in all groups)."""
     if not may_delete():
-        raise HTTPException(403, refusal("Deleting", "ALLOW_DELETE", ALLOW_DELETE))
+        raise HTTPException(403, refusal("Deleting", "allow_delete"))
     # A JSON body forces a CORS preflight, which this app never grants, so other
     # sites cannot trigger this from a visitor's browser.
     if not request.headers.get("content-type", "").startswith("application/json"):

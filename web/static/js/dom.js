@@ -45,6 +45,30 @@ export function icon(name, weight = "light") {
   return h(`i.ph-${weight}.ph-${name}`, { "aria-hidden": "true" });
 }
 
+/**
+ * Wrap a password input with an eye button that shows or hides what is typed,
+ * so a password the browser filled in (or suggested) can be checked before it
+ * is saved. Returns the wrapper; keep using `input` itself for its value.
+ */
+export function withReveal(input) {
+  const btn = h("button.pw-reveal", { type: "button" });
+  /** Show the button for the current state of the field. */
+  const paint = () => {
+    const hidden = input.type === "password";
+    btn.setAttribute("aria-label", hidden ? "Show password" : "Hide password");
+    btn.title = hidden ? "Show password" : "Hide password";
+    btn.replaceChildren(icon(hidden ? "eye" : "eye-slash"));
+  };
+  btn.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    input.type = input.type === "password" ? "text" : "password";
+    paint();
+    input.focus();
+  });
+  paint();
+  return h("span.pw-field", input, btn);
+}
+
 /** Replace all children of `el`. */
 export function mount(el, ...children) {
   el.replaceChildren();
@@ -52,17 +76,30 @@ export function mount(el, ...children) {
   return el;
 }
 
+// The browser keeps covers (and checks them in the background), so after this
+// user changes one ("Find cover", an upload) every cover URL gets a new `c`:
+// the changed picture shows everywhere at once instead of one visit later.
+const COVER_VERSION_KEY = "md.coverv";
+let coverVersion = localStorage.getItem(COVER_VERSION_KEY) || "2";
+
+/** A cover was changed here: give every cover URL from now on a new version. */
+export function bumpCoverVersion() {
+  coverVersion = `2.${Date.now().toString(36)}`;
+  try { localStorage.setItem(COVER_VERSION_KEY, coverVersion); } catch { /* private mode: this tab only */ }
+}
+
 /** Build a cover URL for an album folder, a track file or an artist folder. */
 export function coverUrl({ dir, track, artist }, size = 320) {
-  // "c" busts browser caches from before covers were revalidated (ETag + no-cache).
-  const params = new URLSearchParams({ size: String(size), c: "2" });
+  const params = new URLSearchParams({ size: String(size), c: coverVersion });
   if (artist) params.set("artist", artist);
   else if (track) params.set("track", track);
   else if (dir) params.set("dir", dir);
   return `/api/cover?${params}`;
 }
 
-/** A sleeve-shaped cover that fades in once loaded. */
+/** A sleeve-shaped cover that fades in once loaded. With no picture (404) the
+ *  sleeve shows a music note instead of the browser's broken-image sign; a later
+ *  load (Find covers changes the src) still shows the picture. */
 export function cover(source, { size = 320, round = false, alt = "", eager = false } = {}) {
   const img = h("img", {
     src: coverUrl(source, size),
@@ -71,10 +108,29 @@ export function cover(source, { size = 320, round = false, alt = "", eager = fal
     decoding: "async",
     width: size, height: size,
   });
-  const done = () => img.classList.add("is-loaded");
-  img.addEventListener("load", done, { once: true });
-  img.addEventListener("error", done, { once: true });
-  return h(`div.cover${round ? ".cover-round" : ""}`, img);
+  const box = h(`div.cover${round ? ".cover-round" : ""}`, img);
+  img.addEventListener("load", () => { img.classList.add("is-loaded"); box.classList.remove("is-missing"); });
+  img.addEventListener("error", () => {
+    box.classList.add("is-missing");
+    if (!box.querySelector(".cover-missing")) box.append(h("span.cover-missing", icon("music-notes")));
+  });
+  return box;
+}
+
+/**
+ * The first of `texts` that fits on one line in `input`, in the input's own
+ * font, for a placeholder that shortens on a narrow screen instead of being
+ * cut off; the last one when none fits. Call it once the input is on the page.
+ */
+export function longestFitting(input, texts) {
+  const ctx = document.createElement("canvas").getContext("2d");
+  const cs = getComputedStyle(input);
+  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  // The display face is condensed (font-stretch in %); canvas only takes the keywords.
+  const pct = parseFloat(cs.fontStretch) || 100;
+  ctx.fontStretch = [[56, "ultra-condensed"], [69, "extra-condensed"], [81, "condensed"], [94, "semi-condensed"]].find(([top]) => pct < top)?.[1] || "normal";
+  const room = input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  return texts.find((t) => ctx.measureText(t).width <= room) || texts[texts.length - 1];
 }
 
 /** Debounce a function by `ms` milliseconds. */
@@ -106,13 +162,21 @@ export function toastAction(message, label, fn, ms = 6000) {
   toastTimer = setTimeout(() => el.classList.remove("is-visible"), ms);
 }
 
-/** Inline error block with a retry button. */
-export function errorBox(message, retry) {
+// Answers that come out the same however often they are asked (bad request,
+// not allowed, not found, gone, too large, wrong type, invalid): no "Try again".
+const FINAL = new Set([400, 403, 404, 410, 413, 415, 422]);
+
+/** Inline error block with a "Try again" button. `error` is the text, or an
+ *  error (api.js ApiError): its message is shown, and when its status says
+ *  trying again cannot help, the button is left out. */
+export function errorBox(error, retry) {
+  const message = typeof error === "string" ? error : error?.message || "Something went wrong.";
+  const again = retry && !FINAL.has(error?.status);
   return h("div.error-box", { role: "alert" },
     icon("warning-circle"),
     h("div",
       h("p", message),
-      retry ? h("button.text-link", { type: "button", onclick: retry, style: { marginTop: "6px" } }, "Try again") : null,
+      again ? h("button.text-link", { type: "button", onclick: retry, style: { marginTop: "6px" } }, "Try again") : null,
     ),
   );
 }
@@ -129,6 +193,12 @@ export function emptyLibrary() {
   return emptyState("vinyl-record", "No music yet",
     "No audio file has been found in the music folder. Check MUSIC_DIR and PUID/PGID in .env (docs/install.md says how). " +
     "Music copied into the folder shows up here by itself.");
+}
+
+/** Fill an <ol>/<ul>: rows (an array of <li>) as they are, a single note
+ *  (loading, empty, error) inside an <li>, so the list holds only list items. */
+export function fillList(list, content) {
+  mount(list, Array.isArray(content) ? content : h("li.list-note", content));
 }
 
 /** A block of n placeholder rows to show while a list is loading; hidden from screen readers. */

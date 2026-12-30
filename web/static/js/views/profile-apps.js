@@ -1,12 +1,13 @@
 // Profile page, "Music apps" panel: a Subsonic/OpenSubsonic app password for
-// phone players such as Substreamer. A single-sign-on user has no web password
-// those apps could use, so they generate a dedicated one here (shown once); a
-// user who has a password can use that one instead with the app's plain/legacy
-// auth. The Subsonic API itself is served under /rest (see app/subsonic/).
+// phone players such as Substreamer. Apps sign in only with this dedicated
+// password, generated here and shown once; the web password never works there.
+// The Subsonic API itself is served under /rest (see app/subsonic/).
+// Apps that still sign in with an earlier app password are listed here, with a
+// way to clear the list once they have the new one.
 
 import { api } from "../api.js";
-import { ssoName } from "../auth.js";
 import { h, icon, mount, toast } from "../dom.js";
+import { ago } from "../format.js";
 
 /** Copy `text` to the clipboard and say so; falls back to a toast on failure. */
 function copy(text, what) {
@@ -20,7 +21,31 @@ function credRow(label, value) {
     onfocus: (e) => e.target.select() });
   return h("label.field", h("span", label),
     h("div.app-cred", field,
-      navigator.clipboard ? h("button.btn.btn-ghost.btn-small", { type: "button", onclick: () => copy(value, label) }, icon("copy")) : null));
+      navigator.clipboard ? h("button.btn.btn-ghost.btn-small", { type: "button", "aria-label": `Copy ${label.toLowerCase()}`, title: `Copy ${label.toLowerCase()}`, onclick: () => copy(value, label) }, icon("copy")) : null));
+}
+
+/** The warning about apps that still use an old app password (`apps` from the
+ *  status), with a "Done" button that clears it; null when there are none. */
+function oldApps(apps, onDone) {
+  if (!apps?.length) return null;
+  const done = h("button.btn.btn-ghost.btn-small", { type: "button" }, icon("check"), "Done");
+  done.onclick = async () => {
+    done.disabled = true;
+    try {
+      await api.del("account/old-apps");
+      onDone();
+    } catch (err) {
+      toast(err.message);
+      done.disabled = false;
+    }
+  };
+  return h("div.app-old", { role: "status" },
+    h("p.app-old-title", icon("warning-circle"), h("span", apps.length > 1 ? "These apps use an old app password" : "This app uses an old app password")),
+    h("ul.app-old-list", apps.map((a) => h("li", h("b", a.client), h("span.ipod-muted", ` · last tried ${ago(a.last_at)}`)))),
+    h("p.ipod-muted", apps.length > 1
+      ? "They cannot sign in, but they do not lock you out either. Enter your app password in them (generate a new one if you do not have it), then press Done."
+      : "It cannot sign in, but it does not lock you out either. Enter your app password in it (generate a new one if you do not have it), then press Done."),
+    done);
 }
 
 /** The panel element for `me` (a USER object). */
@@ -66,29 +91,28 @@ export function appsSection(me) {
     }
   };
 
-  // Paint the resting state from the status {available, set}: a Generate (or
-  // Regenerate + Remove) button when app passwords are on, else the fallback
-  // advice — use your normal password, or ask an admin to set MD_SECRET_KEY.
+  // Paint the resting state from the status {available, set, stale}: a Generate
+  // (or Regenerate + Remove) button when app passwords are on, else a note that
+  // apps cannot sign in here. `stale`: the stored one no longer works here.
   const paint = (st) => {
     const genBtn = h("button.btn.btn-primary.btn-small", { type: "button" },
-      icon("key"), st.set ? "Generate a new one" : "Generate app password");
+      icon("key"), st.set || st.stale ? "Generate a new one" : "Generate app password");
     genBtn.onclick = () => generate(genBtn);
     const rows = [credRow("Server", serverUrl), credRow("Username", me.name)];
 
     if (!st.available) {
-      mount(body,
-        me.has_password
-          ? h("p.ipod-muted", "Sign in to the app with your user name and your normal password, using the app's plain or legacy authentication.")
-          : h("p.ipod-muted", `You sign in with ${ssoName()} and have no password, and app passwords are turned off here (an admin can set MD_SECRET_KEY).`));
+      mount(body, h("p.ipod-muted", "App passwords are not available on this server, so music apps cannot sign in."));
       return;
     }
     mount(body,
+      st.apps_on === false ? h("p.ipod-muted", icon("warning-circle"), h("span", "Music apps are switched off on this server, so they cannot sign in. An admin can switch them on in Server settings.")) : null,
+      oldApps(st.old_apps, () => paint({ ...st, old_apps: [] })),
       ...rows,
       st.set ? h("p.ipod-muted", icon("check-circle"), h("span", "An app password is set. Generate a new one if you lost it (the old one stops working).")) : null,
-      me.has_password ? h("p.ipod-muted", "Or sign in with your normal password using the app's plain/legacy auth.") : null,
+      st.stale ? h("p.ipod-muted", icon("warning-circle"), h("span", "Your app password no longer works here. Make a new one and enter it in your apps.")) : null,
       h("div.app-actions",
         genBtn,
-        st.set ? h("button.btn.btn-ghost.btn-small", { type: "button", onclick: (e) => remove(e.currentTarget) }, icon("trash"), "Remove") : null));
+        st.set || st.stale ? h("button.btn.btn-ghost.btn-small", { type: "button", onclick: (e) => remove(e.currentTarget) }, icon("trash"), "Remove") : null));
   };
 
   // Load the current status; a failure leaves a short note rather than nothing.

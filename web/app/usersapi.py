@@ -6,15 +6,23 @@
   POST   /api/users          {name, password?, is_admin?, email?} -> {user}   (admin)
   PATCH  /api/users/{id}     {name?, password?, is_admin?, email?} -> {user}  (admin)
   DELETE /api/users/{id}     -> {ok}  (admin; not yourself, not the last admin)
+  POST   /api/users/{id}/unlock -> {user}  (admin) forget their wrong passwords
 
-Deleting a user takes their sessions, playlists, favourites and ratings with
+A user record for an admin says `locked` when the name has had too many wrong
+passwords (web login and music apps together, auth.MAX_FAILS within
+auth.FAIL_WINDOW): an app left with an old password locks its owner out of the
+web too. Unlocking, or giving them a new password, lets them in at once.
+
+Deleting a user takes their sessions, playlists (also for those they were
+shared with), their places in others' shared lists, favourites and ratings with
 it (ON DELETE CASCADE); their iPods stay and lose their owner, and so do their
 iPod-queue entries (ON DELETE SET NULL).
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .auth import USER_COLUMNS, require_admin, require_user, session_hash, user_dict
+from .auth import (FAIL_WINDOW, MAX_FAILS, USER_COLUMNS, clear_failures, require_admin, require_user,
+                   session_hash, user_dict)
 from .db import execute_write, fetch_all, fetch_one, write_one
 from .passwords import MIN_LENGTH, hash_password
 from .guards import Nothing, json_only
@@ -24,7 +32,9 @@ router = APIRouter()
 FULL_SQL = f"""SELECT {USER_COLUMNS},
                       (SELECT count(*) FROM ipod_devices d WHERE d.user_id = u.id) AS devices,
                       (SELECT count(*) FROM playlists p WHERE p.user_id = u.id) AS playlists,
-                      (SELECT count(*) FROM favorites f WHERE f.user_id = u.id) AS favorites
+                      (SELECT count(*) FROM favorites f WHERE f.user_id = u.id) AS favorites,
+                      (SELECT count(*) FROM login_failures lf WHERE lf.name = lower(u.name)
+                         AND lf.at > now() - make_interval(secs => {FAIL_WINDOW})) AS failures
                FROM users u"""
 
 
@@ -45,11 +55,18 @@ class UserPatch(BaseModel):
 
 
 def _full(uid: int) -> dict:
-    """One user's public record plus their iPod, playlist and favourite counts; 404 when the id is unknown."""
+    """One user's record as an admin sees it (see _record); 404 when the id is unknown."""
     row = fetch_one(f"{FULL_SQL} WHERE u.id = %(id)s", {"id": uid})
     if not row:
         raise HTTPException(404, "No such user.")
-    return {**user_dict(row), "devices": row["devices"], "playlists": row["playlists"], "favorites": row["favorites"]}
+    return _record(row)
+
+
+def _record(row: dict) -> dict:
+    """A FULL_SQL row as an admin sees it: the public record, the counts, and
+    whether the name is locked out by wrong passwords."""
+    return {**user_dict(row), "devices": row["devices"], "playlists": row["playlists"],
+            "favorites": row["favorites"], "locked": row["failures"] >= MAX_FAILS}
 
 
 def _clean_name(name: str, except_id: int | None = None) -> str:
@@ -92,8 +109,7 @@ def list_users(user: dict = Depends(require_user)):
     """Full records of everyone for an admin; anybody else gets only themselves."""
     if user.get("is_admin"):
         rows = fetch_all(f"{FULL_SQL} ORDER BY u.id")
-        return {"users": [{**user_dict(r), "devices": r["devices"], "playlists": r["playlists"],
-                           "favorites": r["favorites"]} for r in rows]}
+        return {"users": [_record(r) for r in rows]}
     return {"users": [{"id": user["id"], "name": user["name"]}]}
 
 
@@ -136,6 +152,18 @@ def update_user(uid: int, body: UserPatch, request: Request, me: dict = Depends(
             # their own keeps the session they are doing it from.
             execute_write("DELETE FROM sessions WHERE user_id = %(id)s AND token_hash <> %(keep)s",
                           {"id": uid, "keep": session_hash(request) if uid == me["id"] else ""})
+            # ... and lets them in at once, even after wrong guesses.
+            clear_failures(target["name"].lower())
+    return {"user": _full(uid)}
+
+
+@router.post("/api/users/{uid:int}/unlock", dependencies=[Depends(json_only), Depends(require_admin)])
+def unlock_user(uid: int, _body: Nothing | None = None):
+    """Forget the user's recent wrong passwords, so they (and their music apps) get in again now."""
+    target = fetch_one("SELECT name FROM users WHERE id = %(id)s", {"id": uid})
+    if not target:
+        raise HTTPException(404, "No such user.")
+    clear_failures(target["name"].lower())
     return {"user": _full(uid)}
 
 

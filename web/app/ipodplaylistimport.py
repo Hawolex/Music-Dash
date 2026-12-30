@@ -77,10 +77,11 @@ def from_ipod(body: FromIpod, request: Request, user: dict = Depends(require_use
     if not paths:
         raise HTTPException(400, "None of the playlist's songs are in this library yet.")
     # A list with the same name here (say, synced by the other Music Dash
-    # server) is refilled with the iPod's songs, not doubled.
+    # server) is refilled with the iPod's songs, not doubled. A smart list of
+    # that name is left alone (its rules choose its songs): a new list is made.
     with write_tx() as conn:
         row = conn.execute("""SELECT id FROM playlists WHERE lower(name) = lower(%(n)s) AND user_id = %(uid)s
-                              ORDER BY id LIMIT 1""", {"n": name, "uid": user["id"]}).fetchone()
+                              AND rules IS NULL ORDER BY id LIMIT 1""", {"n": name, "uid": user["id"]}).fetchone()
         reused = row is not None
         if reused:
             conn.execute("DELETE FROM playlist_items WHERE playlist_id = %(id)s", {"id": row["id"]})

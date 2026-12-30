@@ -52,7 +52,7 @@ export function artistTile(a, { compact = false } = {}) {
   const tile = h(`a.artist-tile${compact ? ".is-compact" : ""}`, { href: artistHref(a.name) },
     cover({ artist: a.name }, { size: compact ? 160 : 320, round: true, alt: "" }),
     h("span.artist-name", a.name),
-    h("span.artist-meta", compact ? plural(a.tracks, "track") : `${plural(a.tracks, "track")}, ${Number(a.gb).toFixed(1)} GB`),
+    h("span.artist-meta", compact ? plural(a.tracks, "track") : `${plural(a.tracks, "track")}, ${Number(a.gb).toFixed(1)}\u00a0GB`),
   );
   return attachMenu(tile, () => artistItems(a.name, () => artistTracks(a.name)), { title: a.name });
 }

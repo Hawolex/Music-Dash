@@ -1,6 +1,7 @@
 // "#/home": the start page of the Future theme. One screen with what is going
 // on right now: the playing track with its controls, the iPod, what is up
-// next, the playlists, the podcasts with new episodes and the newest albums.
+// next, the playlists, the podcasts with new episodes, the newest albums and
+// the albums played last.
 // Every card works on the same data as the page it links to; nothing is
 // stored here.
 
@@ -22,6 +23,7 @@ import {
   playAt, playQueue, prev, progress, queueState, seekTo, toggle,
 } from "../player.js";
 import { isActive, onCleanup, route } from "../router.js";
+import { isShared } from "./playlistshare.js";
 import { albumTile, albumTracks, artistTracks } from "../tiles.js";
 
 const ROWS = 5;   // rows shown in the queue, playlist and podcast cards
@@ -159,13 +161,13 @@ function queueCard() {
   return slot;
 }
 
-/** The "Playlists" card: my lists with their song counts; the button on a row
- *  plays the list, the row opens it. */
+/** The "Playlists" card: my lists (and those shared with me, "by" their owner)
+ *  with their song counts; the button on a row plays the list, the row opens it. */
 async function playlistCard() {
   const { playlists } = await api.get("playlists");
   const list = playlists.slice(0, ROWS).map((p) => row({
-    art: h("span.home-row-icon", icon("playlist")),
-    title: p.name, sub: plural(p.tracks ?? p.items ?? 0, "track"),
+    art: h("span.home-row-icon", icon(isShared(p) ? "users-three" : "playlist")),
+    title: p.name, sub: plural(p.tracks ?? p.items ?? 0, "track") + (p.mine ? "" : ` · by ${p.owner}`),
     href: `#/playlist/${p.id}`,
     side: h("button.icon-btn.home-row-play", { type: "button", "aria-label": `Play ${p.name}`, title: "Play", onclick: async () => {
       try {
@@ -188,7 +190,7 @@ async function podcastCard() {
   const { podcasts } = await api.get("podcasts");
   const sorted = podcasts.slice().sort((a, b) => (b.unplayed || 0) - (a.unplayed || 0) || String(b.latest || "").localeCompare(String(a.latest || "")));
   const list = sorted.slice(0, ROWS).map((p) => row({
-    art: h("img", { src: `/api/podcasts/${p.id}/cover`, alt: "", loading: "lazy", width: 40, height: 40 }),
+    art: h("img", { src: `/api/podcasts/${p.id}/cover?size=160`, alt: "", loading: "lazy", width: 40, height: 40 }),
     title: p.title || p.feed_url,
     sub: p.unplayed ? plural(p.unplayed, "new episode") : "Up to date",
     href: `#/podcasts/${p.id}`,
@@ -317,6 +319,15 @@ function ipodRun(connected) {
     lastSync.failed ? null : ejectNote());
 }
 
+/** The drawn iPod for the card in one theme: "for-dark" (glow and dark floor,
+ *  dark and Future themes) or "for-light" (no glow, a light reflection). CSS
+ *  shows one; the other is lazy and hidden, so it is never downloaded. */
+function ipodArt(name, theme) {
+  // "loading" before "src": an image starts its download the moment it gets a src.
+  return h(`img.home-ipod-art.${theme}`, { loading: "lazy", decoding: "async", alt: "", width: 320, height: 480,
+    srcset: `/static/img/${name}@2x.webp 2x`, src: `/static/img/${name}.webp` });
+}
+
 /** The "iPod" card: my iPods. First the one connected in this browser (else
  *  the active one, else the one seen last) with the picture of its model, what model it is, whether
  *  it is connected, its song count, when it was last connected, how many songs
@@ -355,7 +366,7 @@ async function ipodCard(token, reload) {
   return card("ipod", "device-mobile-speaker", "iPod", { href: "#/ipod", action: ipodAction(connected, reload) },
   h("div.home-ipod-body",
     picture ? h("div.home-ipod-figure", picture)
-      : h("img.home-ipod-art", { src: "/static/img/ipod-full.webp", srcset: "/static/img/ipod-full@2x.webp 2x", alt: "", width: 320, height: 480, decoding: "async" }),
+      : [ipodArt("ipod-full", "for-dark"), ipodArt("ipod-full-light", "for-light")],
     h("div.home-ipod-meta",
       h("p.home-ipod-name.ellipsis", dev ? dev.name : "No iPod yet"),
       h(`p.home-state${connected ? ".is-ok" : ""}`, icon(connected ? "check-circle" : "circle", connected ? "fill" : "light"), connected ? "Connected" : idle),
@@ -380,6 +391,20 @@ function recentCard(recent) {
     }))));
 }
 
+/** The "Played lately" card: the albums I played last, as sleeves. Left out
+ *  (null) until something has been played. */
+async function playedCard() {
+  const played = await api.get("plays/recent", { n: 8 });
+  if (!played.length) return null;
+  return card("full", "clock-counter-clockwise", "Played lately", {},
+    h("div.crate.home-crate", played.map((r) => albumTile({
+      artist: r.artist, dir: r.dir,
+      title: r.dir === "Mix" ? r.artist : (r.album || r.dir),
+      meta: r.dir === "Mix" ? `Singles, ${ago(r.played)}` : `${r.artist}, ${ago(r.played)}`,
+      coverSource: r.dir === "Mix" ? { track: r.first_path } : null,
+    }))));
+}
+
 /** A card that could not be loaded: its heading with the reason, so that one
  *  failing request does not blank the whole page. */
 const failed = (wide, iconName, title, err) => card(wide, iconName, title, {}, none(err.message || "Could not be loaded."));
@@ -394,15 +419,16 @@ route("home", async (view, { token }) => {
   mount(view,
     h("header.page-head",
       h("h1.page-title", "Home"),
-      h("p.page-sub", me ? `Welcome back, ${me.name}. Play your music, keep your playlists and podcasts close, and see how your iPod is doing.`
+      h("p.page-sub", me ? `${me.tour_pending ? "Welcome" : "Welcome back"}, ${me.name}. Play your music, keep your playlists and podcasts close, and see how your iPod is doing.`
         : "Play your music, keep your playlists and podcasts close, and see how your iPod is doing.")),
     grid);
 
   const slots = {
     ipod: h("div.home-slot.home-ipod"), lists: h("div.home-slot.home-third"),
     pods: h("div.home-slot.home-third"), recent: h("div.home-slot.home-full"),
+    played: h("div.home-slot.home-full"),
   };
-  mount(grid, h("div.home-slot.home-now", nowPlaying(getRecent)), slots.ipod, queueCard(), slots.lists, slots.pods, slots.recent);
+  mount(grid, h("div.home-slot.home-now", nowPlaying(getRecent)), slots.ipod, queueCard(), slots.lists, slots.pods, slots.recent, slots.played);
 
   /** Fill one slot with a card once its data is there (or with the reason it failed). */
   const fill = (slot, make, wide, iconName, title) => Promise.resolve().then(make)
@@ -428,5 +454,6 @@ route("home", async (view, { token }) => {
     fill(slots.lists, playlistCard, "third", "playlist", "Playlists"),
     fill(slots.pods, podcastCard, "third", "microphone", "Podcasts"),
     fill(slots.recent, async () => recentCard(await getRecent()), "full", "sparkle", "Recently added"),
+    fill(slots.played, playedCard, "full", "clock-counter-clockwise", "Played lately"),
   ]);
 });

@@ -8,48 +8,124 @@ user name plus one of:
                clients (Substreamer included);
   * p        — the password itself ("enc:" + hex, or plain).
 
-The token scheme needs the server to recompute md5(password + salt), so it only
-works against a generated app password (kept recoverable, see crypto.py). The
-plain-password scheme also verifies against the web login password (one-way
-scrypt), so a user without single sign-on can use their normal password and
-"Legacy/plain" auth in the app. App passwords are generated here and never
-double as the web password.
+Every scheme checks against the user's generated app password only (kept
+recoverable, see crypto.py, so the token scheme can recompute md5(password + salt)).
+The web login password never works here: a person's own password can be guessed
+through an API that answers every request, a random app password cannot; and with
+the plain scheme it would travel in the URL and end up in proxy logs. App passwords are generated here and never double
+as the web password.
+
+When an app password is replaced or removed, the old one is kept (encrypted, the
+last OLD_KEEP per user for OLD_DAYS). A music app that still signs in with it
+is not guessing: old_password_user() recognises it, so the router answers "use
+the new password" without counting it towards the login lock, and remembers the
+app (`c`) for the profile page. Without that, one forgotten app on a phone locked
+its owner out of every app and the web site within a second.
 """
 import hashlib
 import hmac
 import secrets
 
-from ..db import execute_write, fetch_all, fetch_one
-from ..passwords import verify_password
+from ..db import execute_write, fetch_all, fetch_one, write_tx
 from . import crypto
 
 # Length of a generated app password, in url-safe characters.
 _PW_CHARS = 20
+# Old app passwords kept per user, and for how long after they were replaced.
+OLD_KEEP = 3
+OLD_DAYS = 90
+# An app with an old password gets its last_at moved at most this often
+# (seconds): an app syncing its library sends hundreds of calls a minute, and an
+# unchanged row is not rewritten. Kept in the database, so both workers agree.
+_NOTE_EVERY = 30
 
 
 def status(uid: int) -> dict:
     """For the profile page: whether app passwords can be generated here, and whether this user has one."""
-    row = fetch_one("SELECT subsonic_pw IS NOT NULL AS has FROM users WHERE id = %(id)s", {"id": uid})
-    return {"available": crypto.available(), "set": bool(row and row["has"])}
+    row = fetch_one("SELECT subsonic_pw FROM users WHERE id = %(id)s", {"id": uid})
+    stored = row["subsonic_pw"] if row else None
+    # A stored one that no longer decrypts (the key changed) is reported as stale, not as set.
+    works = bool(stored) and crypto.decrypt(stored) is not None
+    return {"available": crypto.available(), "set": works, "stale": bool(stored) and not works,
+            "old_apps": stale_apps(uid)}
 
 
 def set_app_password(uid: int) -> str:
     """Generate a new app password for a user, store it encrypted and return it once.
 
     Replaces any earlier one (apps using the old password must be set up again).
-    Raises RuntimeError when MD_SECRET_KEY is unset, so there is no key to store it under.
+    Raises RuntimeError when there is no key to store it under (see crypto.py).
     """
     secret = secrets.token_urlsafe(_PW_CHARS)[:_PW_CHARS]
     stored = crypto.encrypt(secret)
     if stored is None:
-        raise RuntimeError("app passwords are turned off: set MD_SECRET_KEY")
-    execute_write("UPDATE users SET subsonic_pw = %(p)s WHERE id = %(id)s", {"p": stored, "id": uid})
+        raise RuntimeError("App passwords are not available on this server.")
+    _replace(uid, stored)
     return secret
 
 
 def clear_app_password(uid: int) -> None:
     """Remove a user's app password (apps using it stop working)."""
-    execute_write("UPDATE users SET subsonic_pw = NULL WHERE id = %(id)s", {"id": uid})
+    _replace(uid, None)
+
+
+def _replace(uid: int, stored: str | None) -> None:
+    """Put `stored` (or nothing) in place of the user's app password, keeping the
+    old one in app_password_history and only the newest OLD_KEEP of OLD_DAYS there."""
+    with write_tx() as conn:
+        conn.execute("""INSERT INTO app_password_history (user_id, secret)
+                        SELECT id, subsonic_pw FROM users WHERE id = %(id)s AND subsonic_pw IS NOT NULL""", {"id": uid})
+        conn.execute("UPDATE users SET subsonic_pw = %(p)s WHERE id = %(id)s", {"p": stored, "id": uid})
+        conn.execute("""DELETE FROM app_password_history h WHERE h.user_id = %(id)s
+                        AND (h.replaced_at < now() - make_interval(days => %(days)s)
+                             OR h.ctid NOT IN (SELECT ctid FROM app_password_history WHERE user_id = %(id)s
+                                               ORDER BY replaced_at DESC LIMIT %(keep)s))""",
+                     {"id": uid, "days": OLD_DAYS, "keep": OLD_KEEP})
+
+
+def old_password_user(params) -> dict | None:
+    """The user when a call that failed authenticate() carries one of their old app
+    passwords (any scheme, with a user name), else None."""
+    name = (params.get("u") or "").strip()
+    if not name:
+        return None
+    rows = fetch_all("""SELECT u.id, u.name, u.is_admin, h.secret FROM users u
+                        JOIN app_password_history h ON h.user_id = u.id
+                        WHERE lower(u.name) = lower(%(n)s)
+                          AND h.replaced_at > now() - make_interval(days => %(days)s)""",
+                     {"n": name, "days": OLD_DAYS})
+    token, salt, p, key = params.get("t"), params.get("s"), params.get("p"), params.get("apiKey")
+    candidate = _decode_plain(p) if p is not None else None
+    for row in rows:
+        old = crypto.decrypt(row["secret"])
+        if not old:
+            continue
+        if (key and hmac.compare_digest(old, key)) or (token and salt and _token_ok(old, token, salt)) \
+                or (candidate is not None and hmac.compare_digest(old, candidate)):
+            return _public(row)
+    return None
+
+
+def note_stale_app(uid: int, client: str) -> None:
+    """Remember that this app (`c`) signed in with an old password (last_at moved at most every _NOTE_EVERY s)."""
+    client = (client or "unknown app").strip()[:60] or "unknown app"
+    execute_write("""INSERT INTO stale_app_logins (user_id, client) VALUES (%(u)s, %(c)s)
+                     ON CONFLICT (user_id, client) DO UPDATE SET last_at = now()
+                     WHERE stale_app_logins.last_at < now() - make_interval(secs => %(every)s)""",
+                  {"u": uid, "c": client, "every": _NOTE_EVERY})
+
+
+def stale_apps(uid: int) -> list[dict]:
+    """The apps that signed in with an old password in the last 30 days, newest first."""
+    return fetch_all("""SELECT client, first_at, last_at FROM stale_app_logins
+                        WHERE user_id = %(u)s AND last_at > now() - interval '30 days'
+                        ORDER BY last_at DESC""", {"u": uid})
+
+
+def forget_stale_apps(uid: int) -> None:
+    """Clear the list of apps with an old password (the user has dealt with them).
+    An app that still tries shows up again at its next call."""
+    execute_write("DELETE FROM stale_app_logins WHERE user_id = %(u)s", {"u": uid})
 
 
 def _decode_plain(p: str) -> str | None:
@@ -71,10 +147,8 @@ def _token_ok(app_secret: str | None, token: str, salt: str) -> bool:
 
 
 def _password_ok(row: dict, app_secret: str | None, candidate: str) -> bool:
-    """Whether a plain password matches the user's app password or their web login password."""
-    if app_secret and hmac.compare_digest(app_secret, candidate):
-        return True
-    return verify_password(candidate, row.get("password_hash"))
+    """Whether a plain password matches the user's app password (never the web login password)."""
+    return bool(app_secret) and hmac.compare_digest(app_secret, candidate)
 
 
 def _public(row: dict) -> dict:
@@ -104,7 +178,7 @@ def authenticate(params) -> dict | None:
     if not name:
         return None
     row = fetch_one(
-        "SELECT id, name, is_admin, password_hash, subsonic_pw FROM users WHERE lower(name) = lower(%(n)s)",
+        "SELECT id, name, is_admin, subsonic_pw FROM users WHERE lower(name) = lower(%(n)s)",
         {"n": name})
     if not row:
         return None

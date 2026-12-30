@@ -66,7 +66,9 @@ export async function fetchEpisode(id, signal) {
       const body = await res.json();
       if (typeof body.detail === "string") detail = body.detail;
     } catch { /* not JSON */ }
-    throw new Error(detail);
+    const err = new Error(detail);
+    err.songOnly = res.status === 404 || res.status === 500;   // skip this episode, go on (ipod/sync.js)
+    throw err;
   }
   return { blob: await res.blob(), ext: (res.headers.get("X-Ipod-Ext") || "").toLowerCase() };
 }

@@ -13,11 +13,13 @@ from xml.sax.saxutils import escape, quoteattr
 
 from fastapi.responses import Response
 
+from ..version import VERSION
+
 # What the server reports itself as. API version 1.16.1 is the last classic
 # Subsonic one; OpenSubsonic extensions are advertised on top (getOpenSubsonicExtensions).
 API_VERSION = "1.16.1"
 SERVER_TYPE = "MusicDash"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = VERSION   # the Music Dash release (version.py)
 
 # Subsonic error codes used here.
 ERR_GENERIC = 0
@@ -46,6 +48,10 @@ def _scalar(value) -> str:
 
 def _to_xml(tag: str, node) -> str:
     """One element named `tag` for a tree node (dict, list or scalar)."""
+    if isinstance(node, Ready):
+        if tag not in node.xml:
+            node.xml[tag] = "".join(_to_xml(tag, item) for item in node)
+        return node.xml[tag]
     if isinstance(node, list):
         return "".join(_to_xml(tag, item) for item in node)
     if not isinstance(node, dict):
@@ -65,8 +71,22 @@ def _to_xml(tag: str, node) -> str:
     return f"<{head}>{body}</{tag}>" if body else f"<{head}/>"
 
 
+class Ready(list):
+    """A list of nodes already in JSON shape (no None values, no "_value" keys),
+    such as one kept in memory: _to_json passes it on as it is instead of copying
+    it, and _to_xml writes it once per element name and then reuses the text.
+    Never change one after it has been sent."""
+
+    def __init__(self, *args):
+        """A list as usual, with room for its XML text per element name."""
+        super().__init__(*args)
+        self.xml: dict[str, str] = {}
+
+
 def _to_json(node):
     """A tree node as JSON-ready data (the key "_value" becomes "value")."""
+    if isinstance(node, Ready):
+        return node
     if isinstance(node, list):
         return [_to_json(item) for item in node]
     if isinstance(node, dict):

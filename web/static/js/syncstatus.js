@@ -3,6 +3,7 @@
 // /api/index-status: every few seconds while scanning, once a minute when idle.
 
 import { api } from "./api.js";
+import { isAdmin } from "./auth.js";
 import { h, icon, mount, toast } from "./dom.js";
 import { ago, num } from "./format.js";
 
@@ -16,7 +17,8 @@ const SLOW_MS = 60000;
  *  and the "Sync now" button. A finished scan that left the library empty
  *  (a new setup with the wrong folder) says so, with what to check. */
 function view(s) {
-  const again = h("button.sync-now", { type: "button", "aria-label": "Sync now", title: "Sync now: re-check the whole music folder", onclick: syncNow },
+  // "Sync now" makes the indexer re-read the whole folder: only admins may ask for that.
+  const again = isAdmin() && h("button.sync-now", { type: "button", "aria-label": "Sync now", title: "Sync now: re-check the whole music folder", onclick: syncNow },
     icon("arrows-clockwise"));
   if (s.state === "error") {
     return [h("span.sync-line.is-error", h("span.sync-dot", { "aria-hidden": "true" }), h("span.sync-text", "Indexer needs attention"), again),

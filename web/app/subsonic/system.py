@@ -4,16 +4,18 @@ These tell a client the server is alive, that it speaks OpenSubsonic (and with
 which extensions), and what the signed-in user may do. getLyrics (by artist and
 title) and getLyricsBySongId (OpenSubsonic songLyrics, with time-synced lines)
 answer from the file's own lyrics or the ones downloaded from LRCLIB
-(web/app/lyrics.py); getScanStatus reports the library size and that no scan
-is running.
+(web/app/lyrics.py). getScanStatus reports the library size and whether the
+indexer is scanning; startScan (admins) asks it for a full re-check, as "Sync
+now" in the web app does. Internet radio and shares are not offered: their
+lists answer empty, so an app shows an empty section instead of an error.
 """
-from .. import lyrics
-from ..db import fetch_one
+from .. import libcache, lyrics
+from ..db import execute_write, fetch_one
 from ..names import norm
 from ..paths import safe_path
 from . import ids
-from .models import SONG_COLUMNS
-from .respond import ApiError, ERR_MISSING_PARAM, ERR_NOT_FOUND
+from .models import SONG_COLUMNS, iso
+from .respond import ApiError, ERR_MISSING_PARAM, ERR_NOT_AUTHORIZED, ERR_NOT_FOUND
 
 
 def ping(params, user) -> dict:
@@ -103,6 +105,31 @@ def get_lyrics_by_song_id(params, user) -> dict:
 
 
 def get_scan_status(params, user) -> dict:
-    """No scan runs from here (the indexer does it); report the current song count."""
-    row = fetch_one("SELECT count(*) AS n FROM tracks")
-    return {"scanStatus": {"scanning": False, "count": row["n"] if row else 0}}
+    """Whether the indexer scans now (or was asked to), the song count and the last sync."""
+    row = fetch_one(
+        """SELECT s.scanning, s.last_sync_at,
+                  -- asked for and not started yet (for a minute at most: the indexer may be stopped)
+                  s.sync_requested_at > greatest(s.scan_started_at, now() - interval '1 minute') AS asked
+           FROM (SELECT 1) one LEFT JOIN index_status s ON s.id = 1""")
+    status = {"scanning": bool(row["scanning"] or row["asked"]), "count": libcache.track_count()}
+    if row["last_sync_at"]:
+        status["lastScan"] = iso(row["last_sync_at"])
+    return {"scanStatus": status}
+
+
+def start_scan(params, user) -> dict:
+    """Ask the indexer for a full re-check now (admins only); answers the scan status."""
+    if not user["is_admin"]:
+        raise ApiError(ERR_NOT_AUTHORIZED, "Only an admin can start a scan.")
+    execute_write("UPDATE index_status SET sync_requested_at = now() WHERE id = 1")
+    return get_scan_status(params, user)
+
+
+def get_internet_radio_stations(params, user) -> dict:
+    """Internet radio is not offered: an empty list."""
+    return {"internetRadioStations": {}}
+
+
+def get_shares(params, user) -> dict:
+    """Shares are not offered: an empty list."""
+    return {"shares": {}}

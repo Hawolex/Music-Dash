@@ -10,6 +10,7 @@ import { ipodRowButton } from "./ipod/button.js";
 import { playlistRowButton } from "./playlists.js";
 import { ago, bytes, clock, plural, quality } from "./format.js";
 import { albumHref, artistHref, current, enqueue, isPlaying, onChange, playNext, playOrToggle, playQueue } from "./player.js";
+import { loadPlays, onPlaysChange, playsLabel, playsText } from "./plays.js";
 import { onCleanup } from "./router.js";
 
 /** Format badge: plain for lossy, outlined amber for lossless, filled for hi-res. */
@@ -20,6 +21,7 @@ export function formatBadge(t) {
 }
 
 // hide-sm: not shown on phones. col-tech and col-album: give way to the title
+// (Plays stays: it says more about a song than its format or size)
 // in a narrow table (fitColumns below).
 const COLUMNS = {
   album: { label: "Album", sort: "album", cls: "hide-sm col-album", cell: (t) => h("td.t-album.hide-sm.col-album", h("div.ellipsis", albumLink(t))) },
@@ -28,8 +30,21 @@ const COLUMNS = {
   quality: { label: "Quality", sort: "quality", cls: "hide-sm col-tech", cell: (t) => h("td.hide-sm.col-tech.quality-tag", quality(t)) },
   size: { label: "Size", sort: "size", cls: "r hide-sm col-tech", cell: (t) => h("td.r.num.t-muted.hide-sm.col-tech", bytes(t.size_bytes)) },
   added: { label: "Added", sort: "added", cls: "r hide-sm col-tech", cell: (t) => h("td.r.t-muted.hide-sm.col-tech", { title: t.mtime }, ago(t.mtime)) },
+  plays: { label: "Plays", cls: "r hide-sm t-plays", cell: (t) => h("td.r.num.t-muted.hide-sm.t-plays", { dataset: { plays: t.path } }, playsText(t.path)) },
   length: { label: "Length", sort: "length", cls: "r t-len", cell: (t) => h("td.r.num.t-muted.t-len", clock(t.length_s)) },
 };
+
+/** The table's columns with "plays" put in before "length" (at the end when there is no length). */
+function withPlays(columns) {
+  if (columns.includes("plays")) return columns;
+  const at = columns.indexOf("length");
+  return at < 0 ? [...columns, "plays"] : [...columns.slice(0, at), "plays", ...columns.slice(at)];
+}
+
+/** "3 plays" under the title, shown on phones only (components.css); empty for 0. */
+function playsLine(path) {
+  return h("span.plays-sm", { dataset: { playsSm: path } }, playsLabel(path));
+}
 
 /** Content of the Album cell: a link to the track's album, or "Single" for a
  *  track that is not in an album folder (no album_dir, or the "Mix" folder). */
@@ -83,10 +98,12 @@ export function fitColumns(table) {
  */
 export function trackTable(tracks, opts = {}) {
   const {
-    lead = "cover", columns = ["album", "year", "format", "quality", "length"],
+    lead = "cover",
     sort, dir = "asc", onSort, showArtist = true, caption,
     extraItems = null,   // (chosenTracks, i) => menu items put before the song actions (a playlist's "Remove")
   } = opts;
+  // Every table counts my plays, just before Length (or last).
+  const columns = withPlays(opts.columns || ["album", "year", "format", "quality", "length"]);
 
   const header = h("tr",
     h("th", h("span.visually-hidden", "Play")),
@@ -130,15 +147,20 @@ export function trackTable(tracks, opts = {}) {
     );
     const titleCell = h("td.t-main",
       h("span.t-title.ellipsis", { title: t.filename }, t.title, ratingBadge(t.path)),
-      showArtist ? h("span.t-sub.ellipsis", h("a", { href: artistHref(t.folder_artist) }, t.artist)) : null,
+      // Phones hide the Plays column: the count shows on the line under the title.
+      showArtist ? h("span.t-sub.ellipsis", h("a", { href: artistHref(t.folder_artist) }, t.artist), playsLine(t.path))
+        : h("span.t-sub.plays-only", playsLine(t.path)),
     );
     const tr = h("tr", { dataset: { path: t.path }, ondblclick: () => playOrToggle(tracks, i) },
       leadCell, titleCell, columns.map((key) => COLUMNS[key].cell(t)),
       h("td.t-rating.hide-sm", ratingPicker(t.path, { name: t.title })),
       h("td.t-star", playlistRowButton(t), ipodRowButton(t), starButton("track", t.path, { name: t.title })));
     // Click selects (Ctrl toggles, Shift extends); right-click / long-press opens the menu.
+    // On a touch screen a tap plays the song, as in any phone music app; picking
+    // rows is the menu's "Pick more rows", after which a tap toggles a row instead.
     tr.addEventListener("click", (ev) => {
       if (ev.target.closest("a, button, input")) return;
+      if (coarse() && !pickMode) { playOrToggle(tracks, i); return; }
       selectRow(table, i, ev);
     });
     attachMenu(tr, async () => {
@@ -154,10 +176,27 @@ export function trackTable(tracks, opts = {}) {
   });
 
   const tbody = h("tbody", rows);
+  // Up and down arrows move between the songs while one of them has the focus
+  // (Tab reaches a row's play button; Enter plays it, the Menu key opens its menu).
+  tbody.addEventListener("keydown", (ev) => {
+    if ((ev.key !== "ArrowDown" && ev.key !== "ArrowUp") || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    const tr = ev.target.closest("tr");
+    const to = ev.key === "ArrowDown" ? tr?.nextElementSibling : tr?.previousElementSibling;
+    if (!to) return;
+    ev.preventDefault();
+    to.querySelector(".thumb-btn")?.focus();
+  });
   // The rating cells follow changes made anywhere (menu, player, another row).
   const table = h("table.tracks", caption ? h("caption.visually-hidden", caption) : null, h("thead", header), tbody);
   loadRatings();
   onCleanup(onRatingChange(() => repaintPickers(table)));
+  /** Write my play counts into the Plays cells and the phone line under each title. */
+  const paintPlays = () => {
+    table.querySelectorAll("td[data-plays]").forEach((td) => { td.textContent = playsText(td.dataset.plays); });
+    table.querySelectorAll(".plays-sm").forEach((el) => { el.textContent = playsLabel(el.dataset.playsSm); });
+  };
+  onCleanup(onPlaysChange(paintPlays));
+  loadPlays(tracks.map((t) => t.path)).then(paintPlays);
   table.dataset.rows = String(tracks.length);
   tables.set(table, tracks);
   fitColumns(table);

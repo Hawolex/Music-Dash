@@ -63,7 +63,9 @@ route("ipod", async (view, { token }) => {
   const playlistsPanel = playlistPanel((n) => { playlistChanges = n; paintSync(); }, () => loadDevice());
   const tracksPanel = h("section.ipod-panel");
 
-  mount(view, h("section.ipod-page",
+  // Hidden below the heading until the device panel is drawn in full (the known
+  // iPods included), so the panels under it do not jump down when it grows.
+  const page = h("section.ipod-page.is-loading",
     h("header.page-head",
       h("h1.page-title", "iPod"),
       h("p.page-sub", "\"Add to iPod\" anywhere in Music Dash queues songs here; a sync copies them over. " +
@@ -77,7 +79,11 @@ route("ipod", async (view, { token }) => {
     ),
     h("div.ipod-columns", queuePanel, playlistsPanel),
     tracksPanel,
-  ));
+  );
+  mount(view, page);
+  const shown = () => page.classList.remove("is-loading");
+  const shownAnyway = setTimeout(shown, 1500);   // a slow server must not hide the page
+  onCleanup(() => clearTimeout(shownAnyway));
   document.title = "iPod · Music Dash";
 
   // ------------------------------------------------------------ device
@@ -90,11 +96,16 @@ route("ipod", async (view, { token }) => {
    * autoSync decide whether to run. A failed read becomes status "error".
    */
   async function loadDevice() {
-    if (!device.supported()) { state.status = "unsupported"; paintAll(); return; }
+    if (!device.supported()) { state.status = "unsupported"; paintAll(); shown(); return; }
     state.status = await device.restore().catch(() => "none");
     state.info = null;
+    if (state.status !== "ready") {
+      // Already on screen (an iPod was unplugged): show that now, not after the list of known iPods.
+      if (!page.classList.contains("is-loading")) paintAll();
+      await loadKnown(); paintAll(); shown(); return;
+    }
     paintAll();
-    if (state.status !== "ready") { loadKnown(); return; }
+    shown();
     mount(devicePanel, h("p.ipod-muted", "Reading the iPod…"));
     try {
       const info = await readTracks();
@@ -710,12 +721,12 @@ route("ipod", async (view, { token }) => {
       items.push({ label: `Remove from iPod${n}`, icon: "trash", note: "next sync",
         onclick: () => { ids.forEach((id) => marked.add(id)); state.selected.clear(); paintTracks(); paintSync(); } });
     }
-    const missing = ids.map((id) => state.info.tracks.find((x) => x.id === id)).filter((x) => x && x.kind === "music" && !x.in_library);
-    if (missing.length) {
+    const missing = ids.map((id) => (state.info?.tracks || []).find((x) => x.id === id)).filter((x) => x && x.kind === "music" && !x.in_library);
+    if (missing.length && isAdmin()) {    // copying into the library is for admins
       items.push({ sep: true }, { label: `Add to this Music Dash${missing.length > 1 ? ` (${num(missing.length)})` : ""}`, icon: "download-simple",
         note: "copy from the iPod", onclick: () => addToLibrary(missing) });
     }
-    const rated = ids.map((id) => state.info.tracks.find((x) => x.id === id)).filter((x) => x && x.rating && x.in_library);
+    const rated = ids.map((id) => (state.info?.tracks || []).find((x) => x.id === id)).filter((x) => x && x.rating && x.in_library);
     if (rated.length) {
       items.push({ sep: true }, { label: `Import rating${rated.length > 1 ? `s (${num(rated.length)})` : ""} from the iPod`, icon: "star-half",
         note: "into this Music Dash", onclick: () => importRatings(rated, true) });
@@ -830,7 +841,7 @@ route("ipod", async (view, { token }) => {
     const missing = all.filter((t) => t.kind === "music" && !t.in_library);
     const missingSel = missing.filter((t) => state.selected.has(t.id));
     const addSet = missingSel.length ? missingSel : missing;
-    const addBtn = missing.length ? h("button.btn.btn-ghost.btn-small", {
+    const addBtn = missing.length && isAdmin() ? h("button.btn.btn-ghost.btn-small", {
       type: "button", title: "Copy songs this Music Dash does not have from the iPod into the library",
       onclick: (ev) => addToLibrary(addSet, ev.currentTarget),
     }, icon("download-simple"), missingSel.length ? `Add to this MD (${num(missingSel.length)})` : `Add all missing to this MD (${num(missing.length)})`) : null;

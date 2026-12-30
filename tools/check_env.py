@@ -4,8 +4,9 @@
 A setting has to line up in four files, or it silently does nothing:
 
 - compose.yml reads it from .env as ${NAME} and hands it to a container;
-- .env.example shows it (commented out unless it is required);
-- docs/install.md explains it;
+- docs/install.md explains it (the Fine-tuning table);
+- .env.example shows the required ones (it is kept short on purpose: only what
+  every server must fill in; a name it shows must be one compose.yml reads);
 - the code reads it with os.environ.get("NAME").
 
 On 2026-12-27 six settings turned out to be read by the code but never passed
@@ -31,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CODE_ONLY = {
     "MD_SQL_DIR",          # where the image keeps schema.sql
     "PODCASTS_DISABLED",   # test switch: no background feed refresh
+    "MD_SETUP_WINDOW_S",   # test switch: a shorter setup window (release-test.sh)
 }
 
 # How the code reads a setting: os.environ.get("NAME"), os.environ["NAME"],
@@ -82,14 +84,12 @@ def main():
     readme = set(re.findall(r"`([A-Z][A-Z0-9_]*)`", read("docs/install.md")))
     problems = []
 
-    for name in sorted(settings - shown):
-        problems.append(f"{name}: read by compose.yml, missing from .env.example")
     for name in sorted(shown - settings):
         problems.append(f"{name}: in .env.example, but compose.yml never reads it (a value would do nothing)")
     for name in sorted(settings - readme):
         problems.append(f"{name}: read by compose.yml, not explained in docs/install.md")
     for name in sorted(required - active):
-        problems.append(f"{name}: required by compose.yml, but commented out in .env.example")
+        problems.append(f"{name}: required by compose.yml, but not filled in as a line of its own in .env.example")
     for name, where in sorted(code_settings().items()):
         if name not in in_containers and name not in CODE_ONLY:
             problems.append(f"{name}: read at {where}, but compose.yml does not hand it to a container")
@@ -101,7 +101,7 @@ def main():
     if problems:
         print(f"{len(problems)} problem(s)")
         return 1
-    print(f"ok: {len(settings)} settings line up in compose.yml, .env.example and docs/install.md; "
+    print(f"ok: {len(settings)} settings line up in compose.yml and docs/install.md, the required ones in .env.example; "
           f"the code reads nothing compose.yml does not pass on")
     return 0
 

@@ -5,7 +5,7 @@
 import { api, isAbort } from "../api.js";
 import { attachMenu } from "../contextmenu.js";
 import { confirmBox } from "../dialog.js";
-import { debounce, emptyState, errorBox, h, icon, mount, skeletonRows, toast } from "../dom.js";
+import { debounce, emptyState, errorBox, fillList, h, icon, mount, skeletonRows, toast } from "../dom.js";
 import { num, plural } from "../format.js";
 import { artistHref } from "../player.js";
 import { isActive, replaceParams, route } from "../router.js";
@@ -75,10 +75,36 @@ function row(item, canSort, onDone) {
   ], { title: item.title || item.source || "library root" });
 }
 
+// The help fold is open until the user closes it once.
+const HELP_SEEN = "md.sortHelpClosed";
+
+/** "What gets moved where?": the three kinds with an example each, and the rules every move follows. */
+function howItWorks() {
+  /** One kind: its label, what makes a folder that kind, and an example move. */
+  const kind = (k, what, from, to) => h("li",
+    h("span.sort-kind", { dataset: { kind: k } }, KIND_LABEL[k]),
+    h("span", what),
+    h("span.sort-help-ex", from, " ", icon("arrow-right"), " ", to));
+  const fold = h("details.fold.sort-help", { open: localStorage.getItem(HELP_SEEN) ? null : true },
+    h("summary", icon("caret-right"), "What gets moved where?"),
+    h("p", "Sort finds music that is not in an Artist/Album folder yet, such as download packs. Each row shows where a folder " +
+      "is now and, after the arrow, where it would go. Nothing moves until you press Move."),
+    h("ul.sort-help-kinds",
+      kind("album", "Most songs share one artist and one album.", "Downloads/Nick Jonas - Sunday Best/", "Nick Jonas/Sunday Best/"),
+      kind("compilation", "One album, many artists (NOW, DJ mixes). Kept together.", "Downloads/NOW 120/", "Various Artists/NOW 120/"),
+      kind("singles", "Songs that do not belong together. Each goes to its own artist's Mix folder.",
+        "Party 2026/Bruno Mars - Song.mp3", "Bruno Mars/Mix/")),
+    h("p", "Folders already inside their artist's folder are left alone. Nothing is overwritten: another file with the same " +
+      "name is kept as \"name (2)\", and an exact copy of a file that is already there is deleted only when Delete " +
+      "duplicates is switched on. Folders left empty are removed. Tags are not changed."));
+  fold.addEventListener("toggle", () => { if (!fold.open) localStorage.setItem(HELP_SEEN, "1"); });
+  return fold;
+}
+
 route("sort", async (view, { params, token }) => {
   const state = { q: params.get("q") || "", kind: params.get("kind") || "", page: Number(params.get("page") || 1) };
 
-  const summary = h("p.page-sub");
+  const summary = h("p.page-sub", "\u00a0"); // a space holds the line until the count is in
   const input = h("input.input.filter-input", { type: "search", placeholder: "Filter by folder", value: state.q, "aria-label": "Filter folders" });
   const kindSel = h("select.select", { "aria-label": "Kind" },
     KINDS.map(([v, label]) => h("option", { value: v, selected: v === state.kind || null }, label)));
@@ -88,6 +114,7 @@ route("sort", async (view, { params, token }) => {
 
   mount(view, h("section.sort-page",
     h("header.page-head", h("h1.page-title", "Sort library"), summary),
+    howItWorks(),
     h("div.toolbar", h("div.filter-wrap", icon("magnifying-glass"), input), kindSel, allBtn),
     list, pagerSlot,
   ));
@@ -105,7 +132,7 @@ route("sort", async (view, { params, token }) => {
     if (state.kind) usp.set("kind", state.kind);
     if (state.page > 1) usp.set("page", String(state.page));
     replaceParams(usp);
-    if (!list.firstChild) mount(list, skeletonRows(8));
+    if (!list.firstChild) fillList(list, skeletonRows(8));
     try {
       const data = await api.get("sort/plan", { q: state.q, kind: state.kind, page: state.page, size: 50 }, "sort");
       if (!isActive(token)) return;
@@ -114,7 +141,7 @@ route("sort", async (view, { params, token }) => {
         ? `${plural(s.units, "folder is", "folders are")} not in Artist/Album: ${plural(s.albums, "album")}, ` +
           `${plural(s.compilations, "compilation or mix", "compilations and mixes")} (kept together under Various Artists), ` +
           `${plural(s.singles, "playlist", "playlists")} of singles (to each artist's Mix folder). ${plural(s.files, "file")} in all.` +
-          (data.can_sort ? "" : " Moving is off on this server: it needs WEB_MUSIC_MODE=rw and ALLOW_SORT=true in .env.")
+          (data.can_sort ? "" : " Moving is switched off: an admin can switch on \"Sort and import\" in Server settings.")
         : "Everything is already sorted into Artist/Album.";
       allBtn.hidden = !(data.can_sort && s.units);
       allBtn.onclick = async () => {
@@ -124,18 +151,18 @@ route("sort", async (view, { params, token }) => {
         if (r) reloadSoon();
       };
       if (!data.items.length) {
-        mount(list, emptyState("check-circle", state.q || state.kind ? "Nothing matches" : "All sorted",
+        fillList(list, emptyState("check-circle", state.q || state.kind ? "Nothing matches" : "All sorted",
           state.q || state.kind ? "Try another filter." : "Every album is in its artist's folder."));
         mount(pagerSlot);
         return;
       }
-      mount(list, data.items.map((it) => row(it, data.can_sort, reloadSoon)));
+      fillList(list, data.items.map((it) => row(it, data.can_sort, reloadSoon)));
       mount(pagerSlot, pager({
         page: data.page, size: data.size, total: data.total, noun: "folders",
         onPage: (p) => { state.page = p; load(); [window, document.getElementById("view")].forEach((el) => el?.scrollTo({ top: 0, behavior: "smooth" })); },
       }));
     } catch (err) {
-      if (!isAbort(err) && isActive(token)) mount(list, errorBox(err.message, load));
+      if (!isAbort(err) && isActive(token)) fillList(list, errorBox(err, load));
     }
   }
 

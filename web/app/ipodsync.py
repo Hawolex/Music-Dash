@@ -26,19 +26,20 @@ import threading
 from pathlib import Path
 
 import mutagen
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import genres, ipodplaylists, podcastipod, sorter
-from .auth import current_user
-from .config import ALLOW_SORT, CACHE_DIR, MUSIC_ROOT, may_sort, refusal
+from . import genres, ipodplaylists, podcastipod, settings, sorter
+from . import plays as plays_api
+from .auth import current_user, require_admin
+from .config import CACHE_DIR, MUSIC_ROOT, may_sort, refusal
 from .db import fetch_all
 from .devices import normal_guid, require_access
 from .ipod import hash58
 from .ipod.userplaylists import user_playlists
 from .ipod.itunesdb import ALBUMARTIST, ARTIST, ITunesDB, MEDIA_PODCAST, NewTrack, TITLE, Editor
-from .ipod.itunesdb import u32
+from .ipod.itunesdb import MAC_EPOCH, u32
 from .names import is_va, norm, row_keys, song_key
 from .paths import safe_path
 from .guards import json_only
@@ -47,8 +48,6 @@ router = APIRouter()
 log = logging.getLogger("musicweb.ipod")
 
 IPOD_DIR = CACHE_DIR / "ipod"          # MP3 copies of files the iPod cannot play
-IPOD_CACHE_BYTES = int(os.environ.get("IPOD_CACHE_MB", "4096")) * 1024 * 1024
-IPOD_BITRATE = os.environ.get("IPOD_BITRATE", "256k")
 MAX_DB = 64 * 1024 * 1024              # an iTunesDB is a few MB at most
 IPOD_PATH = re.compile(r"^:iPod_Control:Music:F\d\d:[A-Za-z0-9_]{1,16}\.(mp3|m4a)$")
 _locks: dict[str, threading.Lock] = {}
@@ -214,7 +213,9 @@ def read(req: ReadRequest, request: Request):
     log.info("iPod read: %d tracks, %d rated (%d of them in this library), %d rated on the iPod since the last sync",
              len(tracks), sum(1 for t in tracks if t["rating"]), sum(1 for t in tracks if t["rating"] and t["in_library"]), len(fresh))
     try:
-        podcastipod.annotate(tracks)  # episode_id on podcast tracks this server subscribes to
+        # episode_id on the podcast tracks of podcasts the iPod's owner (or I) follow here
+        who = podcastipod.listener(normal_guid(req.guid) if req.guid else guid_found, current_user(request))
+        podcastipod.annotate(tracks, who)
     except Exception as exc:
         log.warning("could not match iPod podcasts to episodes: %s", exc)
     # Podcasts added before the flag4 fix are invisible in the iPod's Podcasts menu
@@ -275,14 +276,15 @@ def plan(req: PlanRequest, request: Request):
 
 def _prune() -> None:
     """Delete converted copies from the cache, least recently used first, until
-    it is within IPOD_CACHE_BYTES. The AAC copies of the earlier encoder (.m4a)
+    it is within the iPod cache size (setting ipod_cache_mb). The AAC copies of the earlier encoder (.m4a)
     are never served again and go at once."""
     for old in IPOD_DIR.glob("*.m4a"):
         old.unlink(missing_ok=True)
     files = sorted((p.stat().st_atime, p.stat().st_size, p) for p in IPOD_DIR.glob("*.mp3"))
     total = sum(f[1] for f in files)
+    limit = settings.get("ipod_cache_mb") * 1024 * 1024
     for _, size, p in files:
-        if total <= IPOD_CACHE_BYTES:
+        if total <= limit:
             return
         p.unlink(missing_ok=True)
         total -= size
@@ -296,7 +298,8 @@ def ipod_copy(file: Path) -> Path:
     a crackling noise at regular intervals on an iPod nano (3rd generation),
     while every MP3 plays cleanly there."""
     st = file.stat()
-    key = hashlib.sha1(f"{file}:{st.st_size}:{st.st_mtime_ns}:mp3:{IPOD_BITRATE}".encode()).hexdigest()
+    bitrate = settings.get("ipod_bitrate")
+    key = hashlib.sha1(f"{file}:{st.st_size}:{st.st_mtime_ns}:mp3:{bitrate}".encode()).hexdigest()
     target = IPOD_DIR / f"{key}.mp3"
     if target.exists():
         os.utime(target)
@@ -309,7 +312,7 @@ def ipod_copy(file: Path) -> Path:
         IPOD_DIR.mkdir(parents=True, exist_ok=True)
         tmp = IPOD_DIR / f"{key}.{os.getpid()}.tmp.mp3"
         # 44.1 kHz stereo MP3 at a constant bitrate, with the tags and cover kept; the iPod cannot play hi-res.
-        audio = ["-c:a", "libmp3lame", "-b:a", IPOD_BITRATE, "-ar", "44100", "-ac", "2", "-id3v2_version", "3", "-write_id3v1", "0"]
+        audio = ["-c:a", "libmp3lame", "-b:a", bitrate, "-ar", "44100", "-ac", "2", "-id3v2_version", "3", "-write_id3v1", "0"]
         cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(file), "-map", "0:a:0", "-map", "0:v?",
                *audio, "-c:v", "copy", "-disposition:v", "attached_pic", str(tmp)]
         try:
@@ -366,7 +369,7 @@ def _new_track(add: "AddItem", r: dict) -> NewTrack:
         artist=r["artist"] or "", album=r["album"] or "", albumartist=r["albumartist"] or "",
         genre=next(iter(genres.labels(r["genres"])), ""), year=int(year.group(1)) if year else 0,
         track_nr=nr, tracks=total, cd_nr=cd, cds=cds, length_ms=int((r["length_s"] or 0) * 1000),
-        bitrate=int(IPOD_BITRATE.rstrip("k")) if converted else (r["bitrate_kbps"] or 0),
+        bitrate=int(settings.get("ipod_bitrate").rstrip("k")) if converted else (r["bitrate_kbps"] or 0),
         samplerate=44100 if converted else (r["sample_rate"] or 44100),
         codec="mp3" if ext == "mp3" else "aac", compilation=va)
 
@@ -416,11 +419,12 @@ def write(req: WriteRequest, request: Request):
     json_only(request)
     guid = _own_guid(req.guid, request)
     ipod = normal_guid(req.guid)   # the same GUID as text: which iPod the podcast marks below are for
+    who = podcastipod.listener(ipod, current_user(request))   # whose podcast state this sync uses
     db = _parse(_decode(req.db, "db"))
     for a in [*req.add, *req.episodes]:
         if not IPOD_PATH.match(a.ipod_path):
             raise HTTPException(400, f"Bad iPod path: {a.ipod_path}")
-    ep_rows = podcastipod.episode_rows([e.episode_id for e in req.episodes]) if req.episodes else {}
+    ep_rows = podcastipod.episode_rows([e.episode_id for e in req.episodes], who) if req.episodes else {}
     if any(e.episode_id not in ep_rows for e in req.episodes):
         raise HTTPException(400, "Unknown podcast episode.")
     rows = _track_rows([a.path for a in req.add])
@@ -432,15 +436,17 @@ def write(req: WriteRequest, request: Request):
     ed = Editor(db)
     fresh: set[int] = set()   # positions whose rating changed on the iPod since the last sync
     merged = 0
+    heard = 0
     if req.playcounts:
         counts = _decode(req.playcounts, "playcounts")
         fresh = set(Editor.playcount_ratings(counts, db.tracks))
+        heard = _add_plays(db, counts, who, _when(req.playcounts_at))
         merged = ed.merge_playcounts(counts)
     before = {t.id for t in db.tracks}
     gone_dbids = [f"{t.dbid:016x}" for t in db.tracks if t.id in set(req.remove)]
     removed = ed.remove(set(req.remove)) if req.remove else 0
     removed_ids = sorted(before - {t.id for t in db.tracks})
-    podcastipod.mark_removed(gone_dbids, ipod)   # the Podcasts page stops showing them as on the iPod
+    podcastipod.mark_removed(gone_dbids, who, ipod)   # the Podcasts page stops showing them as on the iPod
     dbid_of = {t.id: f"{t.dbid:016x}" for t in db.tracks}
     pushed = sum(ed.set_state(s.id, s.bookmark_ms, s.played) for s in req.states)
     podcastipod.confirm_pushed(ipod, [(dbid_of[s.id], 0 if s.played else max(0, s.bookmark_ms), s.played)
@@ -453,13 +459,41 @@ def write(req: WriteRequest, request: Request):
     ed.rebuild_master()
     out = bytearray(db.to_bytes())
     hash58.sign(out, guid)
-    log.info("iPod sync: %d added, %d removed, %d play counts merged, %d positions pushed, %d podcasts flagged, %d ratings pushed",
-             len(added), removed, merged, pushed, fixed, rated)
+    log.info("iPod sync: %d added, %d removed, %d play counts merged (%d plays into this library), "
+             "%d positions pushed, %d podcasts flagged, %d ratings pushed",
+             len(added), removed, merged, heard, pushed, fixed, rated)
     # removed_ids: the browser deletes only the files of tracks that really left the database.
     return {"db": base64.b64encode(bytes(out)).decode(), "removed": removed, "removed_ids": removed_ids,
             "pushed": pushed, "playcounts": merged, "podcast_fix": fixed, "ratings": rated,
             "added": [{"path": a.path, "id": t.id} for a, t in zip(req.add, added)], "playlists": lists,
-            "episodes": _episodes_added(req.episodes, ep_added, ipod)}
+            "episodes": _episodes_added(req.episodes, ep_added, who, ipod)}
+
+
+def _add_plays(db: ITunesDB, counts: bytes, uid: int, file_at: datetime | None) -> int:
+    """Count the songs played on the iPod since the last sync as plays of user
+    `uid` (the iPod's owner) here, matched to the library by artist + title.
+    Podcasts keep their own state and are left out. A song without a last-played
+    time gets the Play Counts file's time, so a second run finds it again."""
+    from .ipodplaylistimport import paths_for_keys  # imported here: that module imports this one
+    heard = Editor.playcount_plays(counts, len(db.tracks))
+    songs = {n: song_key(db.tracks[n].text(ARTIST), db.tracks[n].text(TITLE)) for n in heard
+             if _kind(db.tracks[n].mediatype) == "music"}
+    if not songs:
+        return 0
+    paths = paths_for_keys(list(set(songs.values())))
+    fallback = file_at or datetime.now(timezone.utc)
+    items = []
+    for n, key in songs.items():
+        if key in paths:
+            plays, last = heard[n]
+            at = (datetime.fromtimestamp(last - MAC_EPOCH - db.tz_offset, timezone.utc)
+                  if last > MAC_EPOCH else fallback)
+            items.append((paths[key], plays, at))
+    try:
+        return plays_api.add_ipod_plays(uid, items)
+    except Exception:   # noqa: BLE001 - a failed count must not fail the sync
+        log.exception("could not add the iPod's plays")
+        return 0
 
 
 def _when(iso: str | None):
@@ -514,18 +548,18 @@ def _push_ratings(db: ITunesDB, request: Request, fresh: set[int], ipod_at) -> i
     return n
 
 
-def _episodes_added(items: list[EpisodeItem], tracks: list, ipod: str) -> list[dict]:
-    """Episode id -> new iPod track id; remembered on the episodes and for the
-    iPod with GUID `ipod` (the next read confirms)."""
+def _episodes_added(items: list[EpisodeItem], tracks: list, uid: int, ipod: str) -> list[dict]:
+    """Episode id -> new iPod track id; remembered in user `uid`'s episode state and
+    for the iPod with GUID `ipod` (the next read confirms)."""
     pairs = [(e.episode_id, f"{t.dbid:016x}") for e, t in zip(items, tracks)]
     if pairs:
-        podcastipod.mark_added(pairs, ipod)
+        podcastipod.mark_added(pairs, uid, ipod)
     return [{"episode_id": e.episode_id, "id": t.id} for e, t in zip(items, tracks)]
 
 
 # --------------------------------------------------------------------------- iPod -> library
 
-@router.post("/api/ipod/upload")
+@router.post("/api/ipod/upload", dependencies=[Depends(require_admin)])
 async def upload(request: Request, title: str = Query(min_length=1, max_length=300),
                  artist: str = Query("", max_length=300), album: str = Query("", max_length=300),
                  albumartist: str = Query("", max_length=300), track: int = Query(0, ge=0, le=999),
@@ -537,7 +571,7 @@ async def upload(request: Request, title: str = Query(min_length=1, max_length=3
     Never overwrites: an existing file of the same name counts as already there.
     """
     if not may_sort():
-        raise HTTPException(403, refusal("Adding files", "ALLOW_SORT", ALLOW_SORT))
+        raise HTTPException(403, refusal("Adding files", "allow_sort"))
     # A custom header forces a CORS preflight, which this app never grants.
     if request.headers.get("x-md-upload") != "1":
         raise HTTPException(415, "Missing upload header.")

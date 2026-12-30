@@ -19,6 +19,8 @@ function tooltip() {
 /** Attach a tooltip (title line + value line) to a mark. */
 function withTip(el, title, value) {
   el.tabIndex = 0;
+  // A label on a plain span is ignored by screen readers; as an image it is read out.
+  if (!el.hasAttribute("role")) el.setAttribute("role", "img");
   el.setAttribute("aria-label", `${title}: ${value}`);
   // Fill the tooltip and place it centred above the point (x, y), kept inside the window.
   const show = (x, y) => {

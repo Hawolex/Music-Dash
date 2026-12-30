@@ -15,7 +15,7 @@ import { api, isAbort } from "../api.js";
 import { currentUser } from "../auth.js";
 import { attachMenu } from "../contextmenu.js";
 import { confirmBox } from "../dialog.js";
-import { emptyState, errorBox, h, icon, mount, skeletonRows, toast } from "../dom.js";
+import { emptyState, errorBox, h, icon, longestFitting, mount, skeletonRows, toast } from "../dom.js";
 import { ago, bytes, clock, num, plural } from "../format.js";
 import { enqueue, playNext, playOrToggle } from "../player.js";
 import { isActive, onCleanup, route } from "../router.js";
@@ -35,7 +35,8 @@ function art(src, size = 160) {
   return box;
 }
 
-const coverOf = (id) => `/api/podcasts/${id}/cover`;
+/** The podcast's artwork, resized by the server to `size` (feeds ship pictures of several MB). */
+const coverOf = (id, size = 640) => `/api/podcasts/${id}/cover?size=${size}`;
 
 /** Save changed settings (`body`) of podcast `p` and pass the server's answer
  *  to `onSaved`. A failure is toasted and `onSaved` is not called. */
@@ -139,7 +140,8 @@ async function refresh(p, btn, done) {
  *  A failure is toasted and `done` is not called. */
 async function unsubscribe(p, done) {
   if (!await confirmBox({ title: `Unsubscribe from ${p.title}?`,
-    text: "Its downloaded episodes are deleted from this server (episodes already on the iPod stay there).",
+    text: "It leaves your list, with where you were in each episode. Others who follow it keep it. "
+      + "Episodes already on your iPod stay there.",
     okLabel: "Unsubscribe", danger: true })) return;
   try {
     await api.del(`podcasts/${p.id}`);
@@ -170,7 +172,7 @@ function chips(p) {
  */
 function listPage(view, token) {
   const input = h("input.input.pod-search-input", {
-    type: "search", placeholder: "Search podcasts, or paste an RSS feed URL", "aria-label": "Search podcasts or feed URL",
+    type: "search", placeholder: "Podcast name or feed URL", "aria-label": "Search podcasts or feed URL",
   });
   const form = h("form.pod-search", h("div.filter-wrap", icon("magnifying-glass"), input),
     h("button.btn.btn-primary", { type: "submit" }, "Search"));
@@ -190,6 +192,7 @@ function listPage(view, token) {
       onclick: (ev) => importFromIpod(ev.currentTarget),
     }, icon("device-mobile-speaker"), "Import from iPod") : null),
     results, subsPanel));
+  input.placeholder = longestFitting(input, ["Podcast name or feed URL", "Name or feed URL", "Name or URL"]);
   document.title = "Podcasts · Music Dash";
 
   // Subscribe to every podcast found on the iPod (each episode carries its feed URL).
@@ -286,7 +289,7 @@ function listPage(view, token) {
       const r = await api.get("podcasts/search", { q }, "podcast-search");
       if (isActive(token)) paintResults(r.results);
     } catch (err) {
-      if (!isAbort(err) && isActive(token)) mount(results, errorBox(err.message));
+      if (!isAbort(err) && isActive(token)) mount(results, errorBox(err));
     }
   });
 
@@ -305,7 +308,7 @@ function listPage(view, token) {
             const refreshBtn = h("button.icon-btn", { type: "button", title: "Check the feed now", "aria-label": `Refresh ${p.title}`,
               onclick: () => refresh(p, refreshBtn, load) }, icon("arrow-clockwise"));
             const card = h("li.pod-card",
-              h("a.pod-card-art", { href: `#/podcasts/${p.id}`, "aria-label": p.title }, art(coverOf(p.id), 112)),
+              h("a.pod-card-art", { href: `#/podcasts/${p.id}`, "aria-label": p.title }, art(coverOf(p.id, 320), 112)),
               h("div.pod-card-main",
                 h("div.pod-card-title",
                   h("a.pod-title.ellipsis", { href: `#/podcasts/${p.id}` }, p.title || p.feed_url),
@@ -321,7 +324,7 @@ function listPage(view, token) {
               { label: "Open", icon: "arrow-square-out", onclick: () => { location.hash = `#/podcasts/${p.id}`; } },
               { label: "Check the feed now", icon: "arrow-clockwise", onclick: () => refresh(p, refreshBtn, load) },
               { sep: true },
-              { label: "Unsubscribe", icon: "trash", note: "deletes its downloads here", onclick: () => unsubscribe(p, load) },
+              { label: "Unsubscribe", icon: "trash", note: "only for you", onclick: () => unsubscribe(p, load) },
             ], { title: p.title });
           }))
         : emptyState("microphone", "No subscriptions yet", "Search for a podcast above, or paste its RSS feed URL."));
@@ -337,7 +340,7 @@ function listPage(view, token) {
       ipods = mine;
       paintSubs();
     } catch (err) {
-      if (isActive(token)) mount(subsPanel, errorBox(err.message, load));
+      if (isActive(token)) mount(subsPanel, errorBox(err, load));
     }
   }
 
@@ -426,7 +429,7 @@ function detailPage(view, token, id) {
       mount(list, err.status === 404
         ? emptyState("microphone", "Podcast not found", "It may have been unsubscribed.",
             h("a.btn.btn-ghost.btn-small", { href: "#/podcasts" }, "All podcasts"))
-        : errorBox(err.message, load));
+        : errorBox(err, load));
       return;
     }
     if (!isActive(token)) return;
@@ -446,7 +449,7 @@ function detailPage(view, token, id) {
     const stat = (label, value, sub) => h("div.ipod-stat", h("span.ipod-stat-label", label),
       h("span.ipod-stat-value.num", value), sub ? h("span.ipod-stat-sub", sub) : null);
     mount(head, h("header.pod-hero",
-      art(coverOf(p.id), 240),
+      art(coverOf(p.id, 640), 240),
       h("div.pod-hero-main",
         h("h1.pod-hero-title", p.title),
         h("p.pod-sub", [p.author, p.checked_at ? `checked ${ago(p.checked_at)}` : "not checked yet"].filter(Boolean).join(" · ")),

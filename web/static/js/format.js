@@ -45,6 +45,9 @@ export function bytesParts(b) {
   return { value, unit };
 }
 
+/** A playing speed as shown on buttons: 1.5 -> "1.5×". */
+export const fmtSpeed = (rate) => `${rate}×`;
+
 /** A sample rate in Hz as "44.1 kHz" or "48 kHz"; "" when there is none. */
 export function khz(rate) {
   if (!rate) return "";
@@ -90,5 +93,5 @@ export function safeDecode(text) {
 
 /** "1 song", "3 songs": the count with the right form of the word. */
 export function plural(n, one, many = `${one}s`) {
-  return `${num(n)} ${Number(n) === 1 ? one : many}`;
+  return `${num(n)}\u00a0${Number(n) === 1 ? one : many}`;   // no line break between number and word
 }

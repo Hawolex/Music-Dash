@@ -28,21 +28,20 @@ from ..sqlparts import TRACK_COLUMNS
 from ..stream import serve_audio
 from . import ids
 from .respond import ERR_MISSING_PARAM, ERR_NOT_FOUND, error
+from .numbers import to_int
 
 
 def _int(params, key: str) -> int:
     """A numeric parameter (0 when missing or not a number)."""
-    try:
-        return int(params.get(key) or 0)
-    except (TypeError, ValueError):
-        return 0
+    return to_int(params.get(key) or 0)
 
 
-def _episode_file(token: str, request: Request, params) -> Response:
-    """A podcast episode's downloaded file (Range supported), or a Subsonic error."""
+def _episode_file(token: str, request: Request, params, user: dict) -> Response:
+    """A podcast episode's downloaded file (Range supported), or a Subsonic error
+    (also for a podcast the user does not follow)."""
     number = ids.number(ids.EPISODE, token)
     try:
-        return podcastsapi.episode_file(number, request)
+        return podcastsapi.episode_file(number, request, user)
     except HTTPException as exc:
         return error(ERR_NOT_FOUND, str(exc.detail), params)
 
@@ -64,11 +63,12 @@ def stream(params, user, request: Request) -> Response:
     sent as an MP3 copy when `maxBitRate` / `format` ask for less than the file."""
     token = params.get("id") or ""
     if ids.kind_of(token) == ids.EPISODE:
-        return _episode_file(token, request, params)
+        return _episode_file(token, request, params, user)
     path = ids.song_path(token)
     if not path:
         return error(ERR_MISSING_PARAM, "Required parameter 'id' is missing or not a song.", params)
-    response = serve_audio(path, request, max_kbps=_int(params, "maxBitRate"), fmt=params.get("format"))
+    response = serve_audio(path, request, max_kbps=_int(params, "maxBitRate"), fmt=params.get("format"),
+                           exact_length=(params.get("estimateContentLength") or "").lower() == "true")
     _prefetch_lyrics(path, request)
     return response
 
@@ -77,7 +77,7 @@ def download(params, user, request: Request) -> Response:
     """Download the song or episode named by `id`, as the original file."""
     token = params.get("id") or ""
     if ids.kind_of(token) == ids.EPISODE:
-        return _episode_file(token, request, params)
+        return _episode_file(token, request, params, user)
     path = ids.song_path(token)
     if not path:
         return error(ERR_MISSING_PARAM, "Required parameter 'id' is missing or not a song.", params)
@@ -103,10 +103,7 @@ def _podcast_cover(request: Request, podcast_id: int, size: int) -> Response:
 
 def _cover_size(params) -> int:
     """The requested cover size, defaulting to 320."""
-    try:
-        return int(params.get("size", 320))
-    except (TypeError, ValueError):
-        return 320
+    return to_int(params.get("size", 320), 320)
 
 
 def get_cover_art(params, user, request: Request) -> Response:

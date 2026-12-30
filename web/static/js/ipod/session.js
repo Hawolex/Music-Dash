@@ -94,6 +94,10 @@ export function resultParts(r) {
   if (r.ratings) parts.push(`${plural(r.ratings, "rating")} pushed`);
   if (r.skipped) parts.push(`${num(r.skipped)} already on the iPod`);
   if (r.missing.length) parts.push(`${num(r.missing.length)} no longer in the library (left in the queue)`);
+  if (r.failed?.length) {
+    const names = r.failed.slice(0, 3).map((f) => f.name).join("; ") + (r.failed.length > 3 ? "; …" : "");
+    parts.push(`${plural(r.failed.length, "song")} could not be copied and stay in the queue (${names})`);
+  }
   return parts;
 }
 

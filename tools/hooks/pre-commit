@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs the development checks before every commit (about a second). Switch it on
+# once per clone with:  git config core.hooksPath tools/hooks
+# Skip it for one commit with:  git commit --no-verify
+cd "$(git rev-parse --show-toplevel)" || exit 1
+fail=0
+python3 tools/check_py.py >/tmp/md-check-$$.txt 2>&1 || { cat /tmp/md-check-$$.txt; fail=1; }
+node --expose-internals tools/check_js.js >/tmp/md-check-$$.txt 2>&1 || { cat /tmp/md-check-$$.txt; fail=1; }
+python3 tools/check_css.py >/tmp/md-check-$$.txt 2>&1 || { cat /tmp/md-check-$$.txt; fail=1; }
+rm -f /tmp/md-check-$$.txt
+[ "$fail" = 0 ] || echo "pre-commit: fix the findings above (or commit with --no-verify)."
+exit "$fail"

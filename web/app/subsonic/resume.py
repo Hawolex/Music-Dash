@@ -3,13 +3,14 @@
 savePlayQueue / getPlayQueue let an app save its queue (with the song playing
 and how far into it) and another device pick it up. bookmarks hold where a user
 stopped in one song or episode. Both store Subsonic ids, so a queue may mix
-songs and podcast episodes. A bookmark in an episode also moves the episode's
-shared listening position (podcasts.save_position), so the site and the iPod
+songs and podcast episodes. A bookmark in an episode also moves the user's
+listening position in it (podcasts.save_position), so the site and the iPod
 continue from there as well.
 """
 from ..db import fetch_all, fetch_one, write_tx
 from . import ids
 from .models import SONG_COLUMNS, iso, song_tree
+from .numbers import to_int
 from .podcasts import episode_tree, episodes_where, save_position
 from .respond import ApiError, ERR_MISSING_PARAM, ERR_NOT_FOUND
 
@@ -30,7 +31,7 @@ def entries(uid: int, tokens: list[str]) -> dict[str, dict]:
                 out[token] = song_tree(rows[path])
     numbers = [n for n in episodes.values() if n is not None]
     if numbers:
-        rows = {r["id"]: r for r in episodes_where("id = ANY(%(ids)s)", {"ids": numbers})}
+        rows = {r["id"]: r for r in episodes_where(uid, "id = ANY(%(ids)s)", {"ids": numbers})}
         for token, number in episodes.items():
             if number in rows:
                 out[token] = episode_tree(rows[number])
@@ -44,10 +45,7 @@ def _known(token: str) -> bool:
 
 def _int(value, default: int = 0) -> int:
     """A parameter as an int (default when missing or not a number)."""
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
+    return to_int(value, default)
 
 
 # --------------------------------------------------------------------------- play queue
@@ -120,7 +118,7 @@ def create_bookmark(params, user) -> dict:
             {"u": user["id"], "i": token, "p": position, "c": (params.get("comment") or "")[:500] or None})
     episode = ids.number(ids.EPISODE, token)
     if episode is not None:
-        save_position(episode, position)
+        save_position(user["id"], episode, position)
     return {}
 
 

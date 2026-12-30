@@ -1,14 +1,20 @@
 # MD - Music Dash: catalogue database, indexer and the Crate web site.
 #
 # Set-up in three steps:
-#   1. cp .env.example .env      # set MUSIC_DIR, DB_PASSWORD and MD_ADMIN_PASSWORD; nothing else is required
-#   2. docker compose up -d      # builds the images and starts db, indexer and web
-#   3. open http://<host>:8095   # log in as admin with MD_ADMIN_PASSWORD, then change it
+#   1. cp .env.example .env      # set MUSIC_DIR and DB_PASSWORD; nothing else is required
+#   2. docker compose up -d      # downloads the images and starts db, indexer and web
+#   3. open http://<host>:8095   # within 15 minutes: make the admin account and pick the settings
 #
-# Three containers: db (one Postgres database with two roles: `music` for the indexer,
+# Everything Music Dash keeps (database, caches, podcast episodes, uploads) is in
+# plain folders under ./data next to this file (DATA_DIR in .env moves them), so
+# you can see it and back it up. (The four docker volumes at the end are only
+# read once, when upgrading from v.0.29.12.26.)
+#
+# Three containers (and data-owner, which only prepares the data folders at start): db (one Postgres database with two roles: `music` for the indexer,
 # read-only `musicweb_ro` for the web site), indexer and web.
-# Everything optional (deleting duplicates, sorting, importing downloads and CD rips,
-# podcasts, iPod sync, single sign-on) is switched on through .env; see .env.example.
+# Most choices (internet lookups, deleting duplicates, sorting, iPod and podcast
+# settings) are made in the app in Server settings. Folders, single sign-on and
+# other things the containers need at start come from .env; see .env.example.
 # The indexer reads the whole library on first start and then keeps the database
 # in sync (inotify watch + periodic reconcile). Details in docs/install.md.
 
@@ -18,37 +24,66 @@ x-music: &music
   target: /music
   read_only: true
 
+# Container logs: at most 3 files of 10 MB each per container, so a server that
+# runs for years does not fill its disk with them (docker keeps them forever otherwise).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: music
       POSTGRES_DB: music
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
-      # Used once by db/initdb on an empty volume; the indexer re-applies them on every start.
-      WEB_DB_USER: musicweb_ro
-      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:-${DB_PASSWORD}}
+      # The tables and the web site's role come from the indexer, at every start.
+    # Upgrading from v.0.29.12.26: when data/db is empty, the database is first
+    # copied from the old docker volume db-data. This runs here, after docker has
+    # stopped the old database, so the copy is whole. The old volume is only read.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        D=/var/lib/postgresql/data O=/old/db-data
+        if [ -s $$O/PG_VERSION ] && { [ ! -s $$D/PG_VERSION ] || [ -e $$D/.md-copying ]; }; then
+          need=$$(du -sk $$O | cut -f1); free=$$(df -Pk $$D | awk 'NR==2 {print $$4}')
+          if [ "$$need" -ge "$$free" ]; then
+            echo "md: not enough free disk to copy the old database ($$need KB needed, $$free KB free). Nothing was changed."; exit 1
+          fi
+          echo "md: copying the database from the old docker volume db-data into data/db ..."
+          touch $$D/.md-copying && cp -a $$O/. $$D/ && rm $$D/.md-copying || { echo "md: copying the database failed. The old volume is unchanged."; exit 1; }
+          echo "md: database copied. The old volume can be removed later, see docs/install.md."
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - md-db
+    command: ["postgres"]
     ports:
       # SQL clients. Loopback only unless DB_BIND is set (e.g. 0.0.0.0 for the LAN).
       - "${DB_BIND:-127.0.0.1}:${DB_PORT:-5432}:5432"
     volumes:
-      - db-data:/var/lib/postgresql/data
-      - ./db/initdb:/docker-entrypoint-initdb.d:ro
-      - ./db/sql:/md-sql:ro
+      - ${DATA_DIR:-./data}/db:/var/lib/postgresql/data
+      - db-data:/old/db-data:ro
     healthcheck:
+      # Every 2 s, so the indexer and web start within 2 s of the database being
+      # ready (pg_isready costs next to nothing). Not start_interval: compose refuses
+      # that on Docker Engine older than 25.
       test: ["CMD-SHELL", "pg_isready -U music -d music"]
-      interval: 10s
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 30
 
   # Reads tags into the database and keeps it in sync with MUSIC_DIR.
   indexer:
-    build:
-      context: .
-      dockerfile: indexer/Dockerfile
-    image: music-dash-indexer:local
+    # Ready-made images; MD_VERSION in .env pins one release (default: the newest).
+    # To build them from this checkout instead, see compose.build.yml.
+    image: git.skui.io/musicdash/music-dash/indexer:${MD_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       PGHOST: db
@@ -76,11 +111,61 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Runs once at start and exits: gives the web site's data folders to PUID:PGID
+  # when they belong to someone else (docker makes a missing folder as root, and
+  # a clone made as root belongs to root). Uses the Postgres image, so nothing
+  # extra is downloaded.
+  # Upgrading from v.0.29.12.26: an empty folder is first filled from its old docker
+  # volume (web-cache, podcasts, uploads). The old volumes are only read.
+  data-owner:
+    image: postgres:17-alpine
+    restart: "no"
+    logging: *logging
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for p in web-cache:cache podcasts:podcasts uploads:uploads; do
+          O=/old/$${p%%:*} D=/$${p#*:}
+          [ -n "$$(ls -A $$O)" ] || continue
+          [ -e $$D/.md-copying ] || [ -z "$$(find $$D -mindepth 1 ! -name .gitkeep | head -n 1)" ] || continue
+          need=$$(du -sk $$O | cut -f1); free=$$(df -Pk $$D | awk 'NR==2 {print $$4}')
+          if [ "$$need" -ge "$$free" ]; then
+            echo "md: not enough free disk to copy the old volume $${p%%:*} ($$need KB needed, $$free KB free). Nothing was changed."; exit 1
+          fi
+          echo "md: copying the old docker volume $${p%%:*} into data/$${p#*:} ..."
+          touch $$D/.md-copying && cp -a $$O/. $$D/ && rm $$D/.md-copying || { echo "md: copying $${p%%:*} failed. The old volume is unchanged."; exit 1; }
+          echo "md: $${p%%:*} copied. The old volume can be removed later, see docs/install.md."
+        done
+        for d in /cache /podcasts /uploads; do
+          [ "$$(stat -c %u:%g $$d)" = "$$OWNER" ] || chown -R "$$OWNER" "$$d"
+          # Old volume roots were writable by every user (1777); the folders need not be.
+          [ "$$(stat -c %a $$d)" != 1777 ] || chmod 755 "$$d"
+        done
+    environment:
+      OWNER: "${PUID:-1000}:${PGID:-1000}"
+    volumes:
+      - ${DATA_DIR:-./data}/uploads:/uploads
+      - ${DATA_DIR:-./data}/cache:/cache
+      - ${PODCASTS_DIR:-${DATA_DIR:-./data}/podcasts}:/podcasts
+      - web-cache:/old/web-cache:ro
+      - podcasts:/old/podcasts:ro
+      - uploads:/old/uploads:ro
+    # The Postgres image declares a volume here; a tmpfs keeps docker from making an
+    # empty anonymous one for this container.
+    tmpfs:
+      - /var/lib/postgresql/data
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER]
+    security_opt:
+      - no-new-privileges:true
+
   # Crate: search, browse, play. Connects only as the read-only role.
   web:
-    build: ./web
-    image: music-dash-web:local
+    image: git.skui.io/musicdash/music-dash/web:${MD_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       PGHOST: db
@@ -89,17 +174,23 @@ services:
       PGUSER: musicweb_ro
       PGPASSWORD: ${WEB_DB_PASSWORD:-${DB_PASSWORD}}
       MUSIC_ROOT: /music
-      ALLOW_DELETE: ${ALLOW_DELETE:-false}
-      ALLOW_SORT: ${ALLOW_SORT:-false}
+      # Deleting duplicates and sorting/importing: switched on in Server settings.
+      # Set here only to fix them (true/false) so the app cannot change them.
+      ALLOW_DELETE: ${ALLOW_DELETE:-}
+      ALLOW_SORT: ${ALLOW_SORT:-}
       CACHE_DIR: /cache
-      # Two caches in the web-cache volume; when one is full, the files that
-      # were used longest ago are deleted.
-      TRANSCODE_CACHE_MB: ${TRANSCODE_CACHE_MB:-4096}   # Apple Lossless converted to FLAC for browsers
-      IPOD_CACHE_MB: ${IPOD_CACHE_MB:-4096}             # MP3 copies of files an iPod cannot play
-      IPOD_BITRATE: ${IPOD_BITRATE:-256k}
-      # SQL console: a query is stopped after this long and returns at most this many rows.
-      SQL_TIMEOUT_MS: ${SQL_TIMEOUT_MS:-5000}
-      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-1000}
+      # The host folder of the data, only to name it in messages.
+      DATA_HOST_DIR: ${DATA_DIR:-./data}
+      # Settings an admin changes in Server settings (web/app/settings.py).
+      # Left empty they come from there; set in .env they win and are locked.
+      APPS_API: ${APPS_API:-}
+      TRANSCODE_CACHE_MB: ${TRANSCODE_CACHE_MB:-}
+      IPOD_CACHE_MB: ${IPOD_CACHE_MB:-}
+      IPOD_BITRATE: ${IPOD_BITRATE:-}
+      SQL_TIMEOUT_MS: ${SQL_TIMEOUT_MS:-}
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-}
+      PODCAST_REFRESH_HOURS: ${PODCAST_REFRESH_HOURS:-}
+      PODCAST_BUFFER: ${PODCAST_BUFFER:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Import page: downloads are linked/copied in, rips are moved. A source is
       # shown only when its host folder is set (the *_HOST_DIR values are for display).
@@ -107,13 +198,12 @@ services:
       RIPS_ROOT: /rips
       IMPORT_HOST_DIR: ${IMPORT_DIR:-}
       RIPS_HOST_DIR: ${RIPS_DIR:-}
-      # Zips uploaded on the Import page wait here (a named volume) until imported.
+      # Zips uploaded on the Import page wait here (data/uploads) until imported.
       UPLOADS_ROOT: /uploads
-      # Podcasts page: downloaded episodes (a named volume unless PODCASTS_DIR is set).
+      # Podcasts page: downloaded episodes (data/podcasts unless PODCASTS_DIR is set).
       PODCASTS_ROOT: /podcasts
-      PODCAST_REFRESH_HOURS: ${PODCAST_REFRESH_HOURS:-3}
-      PODCAST_BUFFER: ${PODCAST_BUFFER:-10}
-      # Login: first password of the 'admin' user, and (optional) single sign-on
+      # Login: first password of the 'admin' user (optional: without it the admin
+      # account is made in the browser on the first visit), and (optional) single sign-on
       # through an OpenID Connect provider (PocketID, Authentik, Keycloak ...).
       MD_ADMIN_PASSWORD: ${MD_ADMIN_PASSWORD:-}
       MD_OIDC_ISSUER: ${MD_OIDC_ISSUER:-}
@@ -125,17 +215,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      data-owner:
+        condition: service_completed_successfully
     ports:
       - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8095}:8000"
     volumes:
-      # Read-only unless deleting/sorting is enabled (WEB_MUSIC_MODE=rw + ALLOW_DELETE/ALLOW_SORT).
-      - ${MUSIC_DIR:?set MUSIC_DIR in .env}:/music:${WEB_MUSIC_MODE:-ro}
+      # Writable so an admin can switch on deleting and sorting in the app; nothing is
+      # changed until then. WEB_MUSIC_MODE=ro in .env makes it read-only for good.
+      - ${MUSIC_DIR:?set MUSIC_DIR in .env}:/music:${WEB_MUSIC_MODE:-rw}
       # Import sources; ./empty stands in when one is not configured.
       - ${IMPORT_DIR:-./empty}:/import:ro
-      - ${RIPS_DIR:-./empty}:/rips:${WEB_MUSIC_MODE:-ro}
-      - uploads:/uploads
-      - web-cache:/cache
-      - ${PODCASTS_DIR:-podcasts}:/podcasts
+      - ${RIPS_DIR:-./empty}:/rips:${WEB_MUSIC_MODE:-rw}
+      - ${DATA_DIR:-./data}/uploads:/uploads
+      - ${DATA_DIR:-./data}/cache:/cache
+      - ${PODCASTS_DIR:-${DATA_DIR:-./data}/podcasts}:/podcasts
     read_only: true
     tmpfs:
       - /tmp
@@ -143,6 +236,10 @@ services:
     security_opt:
       - no-new-privileges:true
 
+# Only for upgrades from v.0.29.12.26, which kept its data in these docker volumes.
+# On the first start of a newer version their contents are copied into ./data (see
+# db and data-owner above); after that they are not used. On a new install docker
+# makes them empty and they stay empty. Removing them: docs/install.md.
 volumes:
   db-data:
   web-cache:

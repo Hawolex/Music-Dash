@@ -6,7 +6,8 @@ import { num, plural } from "../format.js";
 import { isActive, replaceParams, route } from "../router.js";
 import { artistTile, pager } from "../tiles.js";
 
-const SORTS = [["tracks", "Most tracks"], ["gb", "Most space"], ["albums", "Most albums"], ["name", "A to Z"]];
+// [value, label, short label for a narrow screen or large text (views.css)]
+const SORTS = [["tracks", "Most tracks", "Tracks"], ["gb", "Most space", "Space"], ["albums", "Most albums", "Albums"], ["name", "A to Z", "A–Z"]];
 
 route("artists", async (view, { params, token }) => {
   const state = { q: params.get("q") || "", sort: params.get("sort") || "tracks", page: Number(params.get("page") || 1) };
@@ -15,7 +16,8 @@ route("artists", async (view, { params, token }) => {
     type: "search", placeholder: "Filter artists", value: state.q, "aria-label": "Filter artists",
   });
   const sortGroup = h("div.segmented", { role: "group", "aria-label": "Sort artists" });
-  const count = h("p.page-sub");
+  // A blank line until the answer comes, so the toolbar and grid below keep their place.
+  const count = h("p.page-sub", "\u00a0");
   const grid = h("div.artist-grid", { "aria-busy": "true" });
   const pagerSlot = h("div");
 
@@ -41,10 +43,10 @@ route("artists", async (view, { params, token }) => {
   // Draw the sort buttons with the active one pressed; picking another goes
   // back to page 1 and reloads the grid.
   function renderSort() {
-    mount(sortGroup, SORTS.map(([v, l]) => h("button", {
+    mount(sortGroup, SORTS.map(([v, l, short]) => h("button", {
       type: "button", "aria-pressed": String(state.sort === v),
       onclick: () => { state.sort = v; state.page = 1; renderSort(); load(); },
-    }, l)));
+    }, h("span.seg-long", l), h("span.seg-short", short))));
   }
 
   // Fetch the page of artists for the current filter/sort and paint the count,
@@ -69,7 +71,7 @@ route("artists", async (view, { params, token }) => {
         onPage: (p) => { state.page = p; load(); [window, document.getElementById("view")].forEach((el) => el?.scrollTo({ top: 0, behavior: "smooth" })); },
       }));
     } catch (err) {
-      if (!isAbort(err) && isActive(token)) mount(grid, errorBox(err.message, load));
+      if (!isAbort(err) && isActive(token)) mount(grid, errorBox(err, load));
     } finally {
       grid.setAttribute("aria-busy", "false");
     }

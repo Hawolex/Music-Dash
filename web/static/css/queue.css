@@ -69,6 +69,15 @@
 .queue-actions { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
 .queue-actions .btn[aria-pressed="true"] { color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-ink); }
 
+/* A short window (a phone on its side): too little height for the list to
+   scroll between the fixed parts, so the whole panel scrolls instead and its
+   head stays on top. */
+@media (max-height: 520px) {
+  .queue-panel { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .queue-head { position: sticky; top: 0; z-index: 1; background: var(--raised); }
+  .queue-list { overflow: visible; }
+}
+
 @media (max-width: 860px) {
   .queue-scrim { bottom: calc(var(--tabbar-h, 56px) + var(--player-h, 64px) + env(safe-area-inset-bottom, 0px)); }
   .queue-panel { bottom: calc(var(--tabbar-h, 56px) + var(--player-h, 64px) + env(safe-area-inset-bottom, 0px)); width: 100vw; border-left: 0; }

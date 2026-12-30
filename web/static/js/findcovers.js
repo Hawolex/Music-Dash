@@ -3,10 +3,12 @@
 // the cover images on the page.
 
 import { api } from "./api.js";
-import { h, icon, toast } from "./dom.js";
+import { isAdmin } from "./auth.js";
+import { bumpCoverVersion, h, icon, toast } from "./dom.js";
 
 /** Re-request every cover image inside `root` (the URLs stay the same, so add a version). */
 export function refreshCovers(root) {
+  bumpCoverVersion();
   const v = Date.now();
   root.querySelectorAll('img[src*="/api/cover"]').forEach((img) => {
     const url = new URL(img.src, location.href);
@@ -15,8 +17,10 @@ export function refreshCovers(root) {
   });
 }
 
-/** Button that finds art for the tracks `getPaths()` returns, then refreshes covers in `root()`. */
+/** Button that finds art for the tracks `getPaths()` returns, then refreshes covers in `root()`.
+ *  Null for non-admins: saving covers writes into the music folder, which only admins may. */
 export function findCoversButton(getPaths, root) {
+  if (!isAdmin()) return null;
   const btn = h("button.btn.btn-ghost.btn-small", {
     type: "button",
     title: "Look up each song's album cover online (Deezer, iTunes, MusicBrainz)",

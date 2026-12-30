@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from . import settings
 from .config import OIDC_ENABLED, OIDC_NAME, OIDC_PROVIDER
 from .db import execute_write, fetch_one
 from .passwords import DUMMY_HASH, MIN_LENGTH, hash_password, verify_password
@@ -46,8 +47,9 @@ FAIL_WINDOW = 600       # ... within this many seconds, before that name must wa
 
 # The public shape of a user (USER in the API contract), from a `users u` row.
 USER_COLUMNS = """u.id, u.name, u.is_admin, u.email, u.created_at, u.last_login,
-                  (u.oidc_sub IS NOT NULL) AS sso, (u.password_hash IS NOT NULL) AS has_password"""
-USER_KEYS = ("id", "name", "is_admin", "email", "created_at", "last_login", "sso", "has_password")
+                  (u.oidc_sub IS NOT NULL) AS sso, (u.password_hash IS NOT NULL) AS has_password,
+                  (u.tour_done_at IS NULL) AS tour_pending"""
+USER_KEYS = ("id", "name", "is_admin", "email", "created_at", "last_login", "sso", "has_password", "tour_pending")
 
 
 def user_dict(row: dict) -> dict:
@@ -160,10 +162,18 @@ def require_admin(request: Request) -> dict:
 
 # --------------------------------------------------------------------------- login throttle
 
-# Recent failed logins per user name (lower case), in this worker's memory:
-# name -> times of the failures. Enough to stop password guessing; a restart
-# clears it, and each worker counts on its own.
-_fails: dict[str, list[float]] = {}
+# Recent wrong passwords per user name (lower case) are rows in login_failures,
+# shared by both workers and kept over a restart. Rows outside FAIL_WINDOW are
+# deleted when a new one comes in; MAX_STORED bounds the table while someone
+# tries a great many names.
+MAX_STORED = 100_000
+
+
+def failures(name: str) -> int:
+    """How many wrong passwords this name had within FAIL_WINDOW seconds."""
+    row = fetch_one("SELECT count(*) AS n FROM login_failures WHERE name = %(n)s "
+                    "AND at > now() - make_interval(secs => %(w)s)", {"n": name, "w": FAIL_WINDOW})
+    return row["n"] if row else 0
 
 
 def locked_out(name: str) -> bool:
@@ -171,54 +181,38 @@ def locked_out(name: str) -> bool:
 
     Shared by the web login and the Subsonic API (/rest), so guesses through
     either count towards the same limit."""
-    recent = [t for t in _fails.get(name, []) if time.monotonic() - t < FAIL_WINDOW]
-    if recent:
-        _fails[name] = recent
-    else:
-        _fails.pop(name, None)
-    return len(recent) >= MAX_FAILS
+    return failures(name) >= MAX_FAILS
 
 
 def note_failure(name: str) -> None:
-    """Remember one wrong password for this name."""
-    if len(_fails) > 5000:      # guessed names must not grow the table without bound
-        _fails.clear()
-    _fails.setdefault(name, []).append(time.monotonic())
+    """Remember one wrong password for this name (and drop rows outside the window)."""
+    execute_write("DELETE FROM login_failures WHERE at < now() - make_interval(secs => %(w)s)", {"w": FAIL_WINDOW})
+    execute_write("INSERT INTO login_failures (name) SELECT %(n)s "
+                  "WHERE (SELECT count(*) FROM login_failures) < %(max)s", {"n": name, "max": MAX_STORED})
 
 
 def clear_failures(name: str) -> None:
     """Forget this name's wrong passwords (after a correct one)."""
-    _fails.pop(name, None)
+    execute_write("DELETE FROM login_failures WHERE name = %(n)s", {"n": name})
 
 
 # --------------------------------------------------------------------------- bootstrap
 
 def bootstrap_admin() -> None:
-    """Give 'admin' its first password: MD_ADMIN_PASSWORD, or a generated one written to the log.
-
-    Only when 'admin' has no password yet. There is no built-in default
-    password: an install where the variable was forgotten gets a random one,
-    shown once in `docker compose logs web`.
+    """Give the first admin its password from MD_ADMIN_PASSWORD, when it is set and no
+    admin has a password yet. Without it nothing is made up: the setup screen in the
+    browser asks for one (setup.py). There is no built-in default password.
     """
-    row = fetch_one("SELECT id, password_hash FROM users WHERE name = 'admin'")
-    if not row:
-        log.warning("auth: no 'admin' user in the database yet (schema not applied?)")
-        return
-    if row["password_hash"]:
-        return
     chosen = os.environ.get("MD_ADMIN_PASSWORD") or ""
-    password = chosen or secrets.token_urlsafe(12)
-    # "AND password_hash IS NULL": with several workers starting at once, only one sets it.
-    done = execute_write(
-        "UPDATE users SET password_hash = %(h)s, is_admin = true WHERE id = %(id)s AND password_hash IS NULL",
-        {"h": hash_password(password), "id": row["id"]})
-    if not done:
+    if not chosen:
         return
-    if chosen:
-        log.warning("auth: set the initial password of user 'admin' from MD_ADMIN_PASSWORD")
-    else:
-        log.warning("auth: MD_ADMIN_PASSWORD is not set; user 'admin' got the generated password %s "
-                    "(log in and change it on the profile page)", password)
+    row = fetch_one("SELECT id FROM users WHERE is_admin ORDER BY (password_hash IS NULL), id LIMIT 1")
+    if not row or fetch_one("SELECT 1 AS x FROM users WHERE is_admin AND password_hash IS NOT NULL"):
+        return
+    # "AND password_hash IS NULL": with several workers starting at once, only one sets it.
+    if execute_write("UPDATE users SET password_hash = %(h)s WHERE id = %(id)s AND password_hash IS NULL",
+                     {"h": hash_password(chosen), "id": row["id"]}):
+        log.warning("auth: set the first admin's password from MD_ADMIN_PASSWORD")
 
 
 # --------------------------------------------------------------------------- endpoints
@@ -245,7 +239,8 @@ def config():
 def login(body: Login, request: Request, response: Response):
     """Password login; the same answer and the same delay whatever went wrong."""
     name = body.name.strip().lower()
-    if locked_out(name):
+    failed = failures(name)
+    if failed >= MAX_FAILS:
         raise HTTPException(429, "Too many failed logins for this name. Wait ten minutes and try again.")
     row = fetch_one(f"SELECT u.password_hash, {USER_COLUMNS} FROM users u WHERE lower(u.name) = lower(%(n)s)",
                     {"n": body.name.strip()})
@@ -255,15 +250,17 @@ def login(body: Login, request: Request, response: Response):
         note_failure(name)
         time.sleep(FAIL_DELAY)
         raise HTTPException(401, "Wrong name or password.")
-    clear_failures(name)
+    if failed:
+        clear_failures(name)
     token = new_session(row["id"], request.headers.get("user-agent"))
     set_cookie(response, token, request)
     user = user_dict(row)
     user["last_login"] = datetime.now(timezone.utc)
+    user["setup_pending"] = bool(user.get("is_admin")) and not settings.setup_done()
     return {"user": user}
 
 
-@router.post("/api/auth/logout")
+@router.post("/api/auth/logout", dependencies=[Depends(json_only)])
 def logout(request: Request, response: Response):
     """End this browser's session, if it has one, and clear the cookie. Answers {ok} either way."""
     token = request.cookies.get(COOKIE)
@@ -275,8 +272,9 @@ def logout(request: Request, response: Response):
 
 @router.get("/api/auth/me")
 def me(user: dict = Depends(require_user)):
-    """The logged-in user's public fields, or 401: how the page learns whether it is logged in."""
-    return {"user": user}
+    """The logged-in user's public fields, or 401: how the page learns whether it is logged in.
+    setup_pending: an admin who still has the first-start setup steps to finish (setup.py)."""
+    return {"user": {**user, "setup_pending": bool(user.get("is_admin")) and not settings.setup_done()}}
 
 
 @router.post("/api/auth/password", dependencies=[Depends(json_only)])

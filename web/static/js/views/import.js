@@ -7,7 +7,7 @@
 import { api, isAbort } from "../api.js";
 import { attachMenu } from "../contextmenu.js";
 import { confirmBox } from "../dialog.js";
-import { debounce, emptyState, errorBox, h, icon, mount, skeletonRows, toast } from "../dom.js";
+import { debounce, emptyState, errorBox, fillList, h, icon, mount, skeletonRows, toast } from "../dom.js";
 import { ago, bytes, num, plural } from "../format.js";
 import { isActive, replaceParams, route } from "../router.js";
 import { pager } from "../tiles.js";
@@ -358,14 +358,14 @@ route("import", async (view, { params, token }) => {
   // The rows on screen, by folder (replaced by every load).
   let byFolder = new Map();
 
-  const summary = h("p.page-sub");
+  const summary = h("p.page-sub", "\u00a0"); // a space holds the line until the count is in
   const progress = h("p.import-progress", { hidden: true, "aria-live": "polite" });
   const list = h("ol.import-list", { "aria-live": "polite" });
   const pagerSlot = h("div");
   // Skeletons and a line of text from the first paint: both requests below can
   // take a while (the list scans the whole downloads folder on the server).
   summary.textContent = "Looking up the import folders…";
-  mount(list, skeletonRows(8));
+  fillList(list, skeletonRows(8));
   mount(view, h("section.import-page",
     h("header.page-head", h("h1.page-title", "Import"), summary), list));
 
@@ -375,16 +375,16 @@ route("import", async (view, { params, token }) => {
   } catch (err) {
     if (!isAbort(err) && isActive(token)) {
       summary.textContent = "";
-      mount(list, errorBox(err.message, () => location.reload()));
+      fillList(list, errorBox(err, () => location.reload()));
     }
     return;
   }
   if (!isActive(token)) return;
   if (!info.sources.length) {
     summary.textContent = "Bring new albums into the library from a downloads folder or from CD rips.";
-    mount(list, emptyState("download-simple", "No import folders configured",
-      "Set WEB_MUSIC_MODE=rw and ALLOW_SORT=true for uploads, and IMPORT_DIR (finished downloads; files are hard-linked so they " +
-      "keep seeding) and/or RIPS_DIR (CD rips; files are moved) in .env, then run docker compose up -d."));
+    fillList(list, emptyState("download-simple", "No import folders configured",
+      "Switch on \"Sort and import\" in Server settings for uploads. For folders, set IMPORT_DIR (finished downloads; files are " +
+      "hard-linked so they keep seeding) and/or RIPS_DIR (CD rips; files are moved) in .env, then run docker compose up -d."));
     return;
   }
   if (!info.sources.some((s) => s.key === state.source)) state.source = info.sources[0].key;
@@ -512,7 +512,7 @@ route("import", async (view, { params, token }) => {
     const cold = !list.querySelector(".import-row, .empty, .error-box") || fresh;
     let slowTimer = null;
     if (cold) {
-      mount(list, skeletonRows(8));
+      fillList(list, skeletonRows(8));
       summary.textContent = `Scanning ${current().host_dir} for folders with music…`;
       slowTimer = setTimeout(() => {
         if (isActive(token)) summary.textContent += " A large downloads folder takes a while; the result is kept for a minute.";
@@ -529,12 +529,12 @@ route("import", async (view, { params, token }) => {
         (src.mode === "move" ? "Rips are moved into the library."
           : src.can_link === false ? "Downloads are copied (they keep seeding): hard links are impossible between the import folder and the library as they are mounted, so every import takes extra disk space."
           : "Downloads are hard-linked (or copied), so they keep seeding.") +
-        (canImport ? "" : " Importing is off on this server: it needs WEB_MUSIC_MODE=rw and ALLOW_SORT=true in .env.");
+        (canImport ? "" : " Importing is switched off: an admin can switch on \"Sort and import\" in Server settings.");
       if (!data.items.length) {
         byFolder = new Map();
         onSelect();
         const filtered = state.q || state.status !== "new";
-        mount(list, state.status === "skipped" && !state.q
+        fillList(list, state.status === "skipped" && !state.q
           ? emptyState("prohibit", "Nothing skipped", "Use Skip on a folder to hide it from the list without deleting it.")
           : emptyState("check-circle", filtered ? "Nothing matches" : "Nothing new",
             filtered ? "Try another filter." : `Every folder in ${src.host_dir} has been imported.`));
@@ -544,7 +544,7 @@ route("import", async (view, { params, token }) => {
       byFolder = new Map();
       const ctx = { source: state.source, mode: src.mode, canImport, selected, outcomes, byFolder,
         onSelect, onDone: reloadSoon, reloadNow: () => load(), rows: [], last: null };
-      mount(list, data.items.map((u, i) => row(u, ctx, i)));
+      fillList(list, data.items.map((u, i) => row(u, ctx, i)));
       onSelect();
       mount(pagerSlot, pager({
         page: data.page, size: data.size, total: data.total, noun: "folders",
@@ -554,7 +554,7 @@ route("import", async (view, { params, token }) => {
       clearTimeout(slowTimer);
       if (!isAbort(err) && isActive(token)) {
         if (cold) summary.textContent = "";
-        mount(list, errorBox(err.message, () => load(fresh)));
+        fillList(list, errorBox(err, () => load(fresh)));
       }
     }
   }

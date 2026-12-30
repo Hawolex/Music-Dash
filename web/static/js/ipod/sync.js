@@ -17,6 +17,7 @@ import { api } from "../api.js";
 import { toBase64, fromBase64 } from "./b64.js";
 import * as device from "./device.js";
 import * as queue from "./queue.js";
+import { forgetPlays } from "../plays.js";
 import * as mdPlaylists from "./playlists.js";
 import { fetchEpisode, planPodcasts, shareSettings } from "./podcasts.js";
 import { addArtwork } from "./artwork.js";
@@ -72,7 +73,9 @@ export async function readTracks({ ask = false } = {}) {
   return { ...info, db, guid, playcounts, playcountsAt, dbAt: dbStat ? new Date(dbStat.lastModified).toISOString() : null, foreign };
 }
 
-/** Fetch the bytes to put on the iPod (the original MP3/AAC, or an MP3 copy converted by the server). */
+/** Fetch the bytes to put on the iPod (the original MP3/AAC, or an MP3 copy converted by the server).
+ *  A song the server could not give (gone from the disk, could not be converted)
+ *  throws an error marked `songOnly`: the sync skips that song and goes on. */
 async function fetchFile(path, signal) {
   const res = await fetch(`/api/ipod/file?path=${encodeURIComponent(path)}`, { signal });
   if (!res.ok) {
@@ -81,11 +84,20 @@ async function fetchFile(path, signal) {
       const body = await res.json();
       if (typeof body.detail === "string") detail = body.detail;
     } catch { /* not JSON */ }
-    throw new Error(detail);
+    const err = new Error(detail);
+    err.songOnly = SONG_ONLY.has(res.status);
+    throw err;
   }
   const ext = (res.headers.get("X-Ipod-Ext") || "").toLowerCase();
   return { blob: await res.blob(), ext };
 }
+
+// Answers about one song only: it is gone (404) or could not be made (500). Not
+// signed in, no access or the server being away stop the whole sync instead.
+const SONG_ONLY = new Set([404, 500]);
+// This many songs failing one after another means something is wrong beyond
+// those songs: the sync stops with the last error.
+const MAX_FAILS_IN_A_ROW = 8;
 
 const pad2 = (n) => String(n).padStart(2, "0");
 const randomInt = (n) => Math.floor(Math.random() * n);
@@ -152,7 +164,7 @@ async function writeBlob(dir, name, blob) {
  * opts.replaceOld: also replace the songs that are copies from the earlier AAC
  *   encoder (`reencode` on a track from readTracks; they crackle on some
  *   iPods): each is removed and copied again as MP3.
- * Resolves to { added, removed, skipped, missing, ratings, episodes,
+ * Resolves to { added, removed, skipped, missing, failed, ratings, episodes,
  *   playlistsDropped, artworkWarning, reencoded }; a run that had nothing to copy or
  *   write returns early with only { added, removed, skipped, missing } (and
  *   `ratings` when it removed tracks).
@@ -269,7 +281,7 @@ export async function sync({ queuePaths = [], removeIds = [], dropPlaylistIds = 
         throw new Error("The song list without the removed tracks could not be read back from the iPod as written. " +
           "Use \"Restore backup\" and sync again.");
       }
-      if (playcounts) await device.remove(device.PLAYCOUNTS_PATH).catch(() => {});
+      if (playcounts) { await device.remove(device.PLAYCOUNTS_PATH).catch(() => {}); forgetPlays(); }
       for (const id of first.removed_ids || []) {
         const parts = device.ipodPathParts(byId.get(id)?.ipod_path);
         if (parts.length) await device.remove(parts).catch(() => {});
@@ -287,12 +299,24 @@ export async function sync({ queuePaths = [], removeIds = [], dropPlaylistIds = 
     const add = [];
     const episodes = [];
     let doneBytes = 0;
+    const failed = [];   // { name, reason } of songs the server could not give; they stay in the queue
+    let failsInARow = 0;
     for (let i = 0; i < todo.length; i++) {
       aborted();
       const it = todo[i];
       const label = [it.artist, it.title].filter(Boolean).join(" - ") || it.path;
       report("copy", { n: i + 1, total: todo.length, name: label, bytes: doneBytes, convert: it.convert });
-      const { blob, ext: headerExt } = it.episode_id ? await fetchEpisode(it.episode_id, signal) : await fetchFile(it.path, signal);
+      let got;
+      try {
+        got = it.episode_id ? await fetchEpisode(it.episode_id, signal) : await fetchFile(it.path, signal);
+      } catch (err) {
+        if (!err.songOnly || ++failsInARow >= MAX_FAILS_IN_A_ROW) throw err;
+        console.warn("iPod sync: skipped", it.path, err.message);
+        failed.push({ name: label, reason: err.message });
+        continue;
+      }
+      failsInARow = 0;
+      const { blob, ext: headerExt } = got;
       const ext = headerExt === "mp3" || headerExt === "m4a" ? headerExt : it.ext;
       const { name: dirName, dir } = await pickMusicDir(dirCache);
       const name = await freeName(dir, ext, used);
@@ -342,7 +366,7 @@ export async function sync({ queuePaths = [], removeIds = [], dropPlaylistIds = 
       .catch((err) => console.warn("could not save", mdPlaylists.MAP_PATH.join("/"), err));
 
     // The new iTunesDB already holds the play counts; iTunes deletes the file too.
-    if (playcounts) await device.remove(device.PLAYCOUNTS_PATH).catch(() => {});
+    if (playcounts) { await device.remove(device.PLAYCOUNTS_PATH).catch(() => {}); forgetPlays(); }   // the iPod's plays are counted here now
 
     report("cleanup");
     queue.removeSynced([...result.added.map((a) => a.path), ...skipped], current.guid || null);
@@ -368,7 +392,7 @@ export async function sync({ queuePaths = [], removeIds = [], dropPlaylistIds = 
     }
 
     report("done", { total: todo.length, bytes: doneBytes });
-    return { added: result.added.length, removed, skipped: skipped.length, missing, ratings: result.ratings || 0,
+    return { added: result.added.length, removed, skipped: skipped.length, missing, failed, ratings: result.ratings || 0,
       episodes: (result.episodes || []).length, playlistsDropped: plPlan.drop.length, artworkWarning, reencoded: redo.length };
   } catch (err) {
     if (!dbWritten) {

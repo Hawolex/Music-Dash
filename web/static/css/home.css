@@ -9,13 +9,19 @@
 .home-grid > .home-full { grid-column: 1 / -1; }
 .home-slot { min-width: 0; display: grid; }
 .home-slot:empty { min-height: 180px; border-radius: var(--r-panel); background: var(--raised); opacity: 0.5; }
+/* The iPod card and the "Recently added" row are about this tall once filled: wait at that height. */
+.home-slot.home-ipod:empty, .home-slot.home-full:empty { min-height: 300px; }
 
+/* One column that never grows past the card: without it the column takes the
+   width of its widest content (buttons, a song title) and that runs out over
+   the card's edge on a narrow screen or with a larger text size. */
 .home-card {
-  min-width: 0; display: grid; align-content: start; gap: var(--s3);
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s3);
   padding: var(--s5); border-radius: var(--r-panel);
   background: var(--raised); box-shadow: inset 0 0 0 1px var(--line);
 }
-.home-card-head { display: flex; align-items: center; gap: var(--s3); min-height: 32px; }
+/* The title and the card's button; the button goes under the title when both do not fit. */
+.home-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: 32px; }
 .home-card-title {
   display: flex; align-items: baseline; gap: var(--s2); margin-right: auto; min-width: 0;
   font-size: var(--fs-lg); font-weight: 700; font-stretch: var(--stretch-tight); line-height: 1.2;
@@ -28,6 +34,15 @@
 .home-none { color: var(--text-2); font-size: var(--fs-sm); max-width: 46ch; }
 
 /* ------------------------------------------------------------ now playing */
+/* The card is as tall as the iPod card beside it, which grows with a known
+   iPod's details and other iPods: the song sits in the middle of the room
+   instead of at the top over an empty half, and a wide card gets a bigger cover. */
+.home-card.is-now { grid-template-rows: auto 1fr; container-type: inline-size; }
+.home-card.is-now > .home-now-body { align-self: center; }
+@container (min-width: 600px) {
+  .home-card.is-now > .home-now-body { grid-template-columns: 216px minmax(0, 1fr); }
+  .home-card.is-now > .home-now-body > .home-now-cover { width: 216px; }
+}
 .home-now-body, .home-now-empty { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: var(--s5); align-items: center; }
 .home-now-empty { grid-column: 1 / -1; }
 .home-now-cover {
@@ -36,7 +51,12 @@
 }
 .home-now-cover img { width: 100%; height: 100%; object-fit: cover; }
 .home-now-cover.is-empty { display: grid; place-items: center; color: var(--text-3); font-size: 3rem; }
-.home-now-meta { min-width: 0; display: grid; gap: 4px; align-content: center; }
+.home-now-meta { min-width: 0; display: grid; gap: 4px; align-content: center; container-type: inline-size; }
+/* Too narrow for all five buttons: shuffle and repeat give way (the player bar has them). */
+@container (max-width: 290px) {
+  .home-transport { gap: var(--s2); }
+  .home-transport > :first-child:not(.home-play), .home-transport > :last-child:not(.home-play) { display: none; }
+}
 .home-now-label { font-size: var(--fs-sm); font-weight: 600; color: var(--accent-ink); }
 .home-now-title { font-size: var(--fs-xl); font-weight: 750; line-height: 1.15; letter-spacing: -0.01em; }
 .home-now-sub { color: var(--text-2); max-width: 52ch; }
@@ -64,6 +84,17 @@ a.home-now-sub:hover, a.home-now-album:hover { color: var(--text); text-decorati
   -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
   mask-image: linear-gradient(to bottom, #000 80%, transparent);
 }
+/* One drawing per theme: the glow and dark floor suit the dark and Future
+   themes; the light theme (chosen, or the system's when none is chosen) gets
+   the same player without the glow, on a light reflection. */
+.home-ipod-art.for-light { display: none; }
+:root[data-theme="light"] .home-ipod-art.for-dark { display: none; }
+:root[data-theme="light"] .home-ipod-art.for-light { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .home-ipod-art.for-dark { display: none; }
+  :root:not([data-theme]) .home-ipod-art.for-light { display: block; }
+}
+.home-ipod-art.for-light { filter: drop-shadow(0 16px 22px rgb(22 48 54 / 0.18)); }
 .home-ipod-meta { grid-column: 2; }
 /* The picture of the identified model stands in the art column, at its own size. */
 .home-ipod-figure { grid-column: 1; display: grid; place-items: center; min-height: 160px; }
@@ -121,22 +152,35 @@ a.home-now-sub:hover, a.home-now-album:hover { color: var(--text); text-decorati
   font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); padding: 4px 0;
 }
 .home-more:hover { color: var(--text); }
-.home-crate { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--s4); }
+/* A row of sleeves: as many as there are columns, the rest left out (the crate
+   would otherwise put them in extra columns and squeeze the first ones). */
+.home-crate { grid-auto-flow: row; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--s4); }
 
 /* ----------------------------------------------------------- narrower screens */
 @media (max-width: 1280px) {
   .home-crate { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .home-crate > :nth-child(n + 5) { display: none; }
 }
-@media (max-width: 1100px) {
+/* Below 1240 px the side-by-side cards get too narrow for their content: one per row. */
+@media (max-width: 1240px) {
   .home-grid > .home-now, .home-grid > .home-ipod { grid-column: 1 / -1; }
   .home-grid > .home-third { grid-column: span 6; }
 }
 @media (max-width: 700px) {
   .home-grid > .home-third { grid-column: 1 / -1; }
   .home-card { padding: var(--s4); }
-  .home-now-body, .home-now-empty { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
-  .home-now-cover { width: 120px; }
+  .home-now-body, .home-now-empty, .home-card.is-now > .home-now-body { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .home-now-cover, .home-card.is-now > .home-now-body > .home-now-cover { width: 120px; }
   .home-transport { gap: var(--s1); }
   .home-now-title { font-size: var(--fs-lg); }
   .home-crate { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* A small phone: the iPod drawing three quarters the size, so the words beside
+   it keep room ("No iPod yet" whole, not "No iP…"). */
+@media (max-width: 400px) {
+  .home-ipod-body { grid-template-columns: 96px minmax(0, 1fr); gap: var(--s4); min-height: 176px; }
+  .home-ipod-art { left: -27px; top: -14px; width: 150px; }
+  .home-ipod-name { font-size: var(--fs-lg); }
+  /* A connected iPod's own picture (up to 124 px wide) shrinks to the column. */
+  .home-ipod-figure .home-ipod-model { max-width: 100%; height: auto; }
 }

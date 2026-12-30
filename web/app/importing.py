@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from . import importer, sorter
 from .auth import require_admin
-from .config import ALLOW_SORT, may_sort, refusal
+from .config import may_sort, refusal
 
 router = APIRouter()
 scanner = importer.Scanner()
@@ -56,7 +56,7 @@ def _public(item: dict) -> dict:
             | {"examples": [m[1] for m in item["moves"][:3]]})
 
 
-@router.get("/api/import/sources")
+@router.get("/api/import/sources", dependencies=[Depends(require_admin)])
 def list_sources():
     """The import sources this server has, for the Import page: key, label, mode (link
     or move), the host folder and whether hard links into the library work (None
@@ -67,7 +67,7 @@ def list_sources():
     return {"sources": out, "can_import": may_sort()}
 
 
-@router.get("/api/import/list")
+@router.get("/api/import/list", dependencies=[Depends(require_admin)])
 def list_units(source: str = Query(min_length=1, max_length=32), q: str = "",
                status: str = Query("new", pattern="^(new|imported|skipped|all)$"),
                page: int = Query(1, ge=1, le=10000), size: int = Query(50, ge=1, le=200),
@@ -117,7 +117,7 @@ def list_units(source: str = Query(min_length=1, max_length=32), q: str = "",
             "source": source, "mode": src.mode, "can_import": may_sort()}
 
 
-@router.get("/api/import/preview")
+@router.get("/api/import/preview", dependencies=[Depends(require_admin)])
 def preview(source: str = Query(min_length=1, max_length=32), folder: str = Query(max_length=4096)):
     """Where one folder would be imported to, without doing it: the plan item (or an
     error asking for a target by hand) plus the files that would be left behind.
@@ -133,7 +133,7 @@ def preview(source: str = Query(min_length=1, max_length=32), folder: str = Quer
 def _writable(request: Request) -> None:
     """Runs before the body is parsed, so a form post gets 415 rather than a validation error."""
     if not may_sort():
-        raise HTTPException(403, refusal("Importing", "ALLOW_SORT", ALLOW_SORT))
+        raise HTTPException(403, refusal("Importing", "allow_sort"))
     if not request.headers.get("content-type", "").startswith("application/json"):
         raise HTTPException(415, "Send JSON.")
 
@@ -241,7 +241,7 @@ class SkipRequest(BaseModel):
 @router.post("/api/import/skip", dependencies=[Depends(require_admin)])
 def skip(req: SkipRequest):
     """Hide folders from "New" without importing or touching their files. Admins
-    only; no ALLOW_SORT needed, since nothing on disk changes."""
+    only; sorting need not be switched on, since nothing on disk changes."""
     src = _source(req.source)
     return {"skipped": importer.skip(src, list(dict.fromkeys(req.folders)))}
 

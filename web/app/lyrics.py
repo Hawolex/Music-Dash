@@ -27,6 +27,7 @@ from pathlib import Path
 
 import mutagen
 
+from . import settings
 from .db import fetch_one, write_tx
 from .names import norm
 
@@ -174,6 +175,8 @@ def online(artist: str, title: str, album: str | None = None, seconds: int | Non
     row = cached(artist, title)
     if row and row["fresh"]:
         return row["plain"], row["synced"]
+    if not settings.online("lyrics"):   # switched off: only what is already stored
+        return (row["plain"], row["synced"]) if row else (None, None)
     try:
         result = lrclib(artist, title, album, seconds)
     except Exception as exc:   # network trouble: not remembered, tried again next time
@@ -218,7 +221,7 @@ def prefetch(row: dict, path: Path | None) -> None:
     unless the file has its own or the cache already answers. Never blocks; a full queue drops it."""
     global _worker
     artist, title = row.get("artist") or "", row.get("title") or ""
-    if not norm(artist) or not norm(title):
+    if not norm(artist) or not norm(title) or not settings.online("lyrics"):
         return
     try:
         row_c = cached(artist, title)

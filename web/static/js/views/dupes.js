@@ -1,6 +1,6 @@
 // Duplicates: songs that exist more than once (same normalised artist + title).
 // Copies are ranked by quality; the best one is marked as the one to keep.
-// When the server allows it (ALLOW_DELETE), the extra copies can be deleted,
+// When an admin has switched deleting on (Server settings), the extra copies can be deleted,
 // per song or all at once; the server re-ranks and always keeps the best copy.
 
 import { api, isAbort } from "../api.js";
@@ -101,8 +101,8 @@ route("duplicates", async (view, { params, token }) => {
   });
   paintTabs();
 
-  const summary = h("p.page-sub");
-  const input = h("input.input.filter-input", { type: "search", placeholder: "Filter by artist or title", value: state.q, "aria-label": "Filter duplicates" });
+  const summary = h("p.page-sub", "\u00a0"); // a space holds the line until the count is in
+  const input = h("input.input.filter-input", { type: "search", placeholder: "Filter by artist or title", value: state.q, "aria-label": "Filter duplicates", maxlength: 200 });
   const list = h("div.dupe-list", { "aria-live": "polite" });
   const pagerSlot = h("div");
   const allBtn = h("button.btn.btn-ghost.btn-small.dupe-delete-all", { type: "button", hidden: true },
@@ -155,6 +155,8 @@ route("duplicates", async (view, { params, token }) => {
         ? (s.groups ? `${plural(s.groups, "song has", "songs have")} versions of different length (remix, live, edit…). Delete only the copies you don't want.` : "No songs with several versions.")
         : s.groups
         ? `${plural(s.groups, "song exists", "songs exist")} more than once. Removing the ${plural(s.extra_copies, "extra copy", "extra copies")} would free ${bytes(s.reclaimable_bytes)}.`
+        : data.other_groups
+        ? `Every song exists only once. ${plural(data.other_groups, "song has", "songs have")} other versions (remix, live, edit…) under Other versions.`
         : "Every song exists only once.";
 
       if (!data.items.length) {
@@ -189,7 +191,7 @@ route("duplicates", async (view, { params, token }) => {
         onPage: (p) => { state.page = p; load(); [window, document.getElementById("view")].forEach((el) => el?.scrollTo({ top: 0, behavior: "smooth" })); },
       }));
     } catch (err) {
-      if (!isAbort(err) && isActive(token)) mount(list, errorBox(err.message, load));
+      if (!isAbort(err) && isActive(token)) mount(list, errorBox(err, load));
     }
   }
 

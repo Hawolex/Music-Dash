@@ -2,7 +2,7 @@
 // All state lives in the URL query so a search can be bookmarked or shared.
 
 import { api, isAbort } from "../api.js";
-import { debounce, emptyLibrary, emptyState, errorBox, h, icon, mount, skeletonRows } from "../dom.js";
+import { debounce, emptyLibrary, emptyState, errorBox, h, icon, longestFitting, mount, skeletonRows } from "../dom.js";
 import { ago, khz, num, plural } from "../format.js";
 import { isActive, onCleanup, replaceParams, route } from "../router.js";
 import { albumTile, artistTile, pager } from "../tiles.js";
@@ -61,6 +61,10 @@ route("search", async (view, { params, token }) => {
   // ---------------------------------------------------------------- results
   const artistStrip = h("section.artist-strip", { "aria-label": "Matching artists" });
   const recentStrip = h("section.recent-strip", { "aria-label": "Recently added" });
+  // The first load's placeholder rows sit here, between the strips and the results
+  // (which stay empty meanwhile): when the answer comes they go and the strips,
+  // heading and rows appear in their place, so nothing on screen is pushed down.
+  const loading = h("div.results-loading");
   const resultsHead = h("div.results-head");
   const results = h("div.results", { "aria-live": "polite", "aria-busy": "false" });
   let libraryEmpty = false;   // set once the summary says the library has no tracks
@@ -68,7 +72,7 @@ route("search", async (view, { params, token }) => {
 
   mount(view, h("section.search",
     h("header.search-hero", field, hint, filterbar, panel, activeRow),
-    recentStrip, artistStrip, resultsHead, results, pagerSlot,
+    recentStrip, artistStrip, loading, resultsHead, results, pagerSlot,
   ));
 
   // "/" focuses the field from anywhere.
@@ -77,6 +81,16 @@ route("search", async (view, { params, token }) => {
   };
   document.addEventListener("keydown", slash);
   onCleanup(() => document.removeEventListener("keydown", slash));
+
+  // "Did you mean": artists spelt nearly like a search that found nothing; a
+  // click searches for that name instead.
+  function didYouMean(names) {
+    if (!names?.length) return null;
+    return h("p.search-suggest", "Did you mean ", ...names.flatMap((name, i) => [
+      i ? (i === names.length - 1 ? " or " : ", ") : null,
+      h("button.link-btn", { type: "button", onclick: () => { input.value = name; update({ q: name }); } }, name),
+    ]), "?");
+  }
 
   // ---------------------------------------------------------------- state
   // True when anything besides the search text narrows the list: a format,
@@ -229,32 +243,50 @@ route("search", async (view, { params, token }) => {
     return p;
   }
 
+  let loads = 0;   // numbers each load(), so only the latest one clears the placeholders
+
   // Run the search for the current state and show the result; the artist
   // strip and the "recently added" strip are refreshed alongside. Skeleton
   // rows show when there is no list yet, otherwise the old list is dimmed
   // while loading. A newer search aborts the one in flight (api key "search").
   async function load() {
+    const seq = ++loads;
     const p = requestParams();
-    results.setAttribute("aria-busy", "true");
-    if (!results.firstChild || results.querySelector(".empty, .error-box")) mount(results, skeletonRows(10));
-    else results.classList.add("is-refreshing");
-
-    loadArtists();
+    showLoading();
+    // The artist strip sits above the results: drawn in the same moment as they
+    // are, so the list does not jump down when the strip arrives after it.
+    const artistsReady = loadArtists();
     loadRecent();
 
     try {
       const data = await api.get("search", p, "search");
-      if (!isActive(token)) return;
+      const drawArtists = await artistsReady;
+      if (!isActive(token) || seq !== loads) return;   // a newer search took over meanwhile
+      drawArtists?.();
       renderResults(data, p);
     } catch (err) {
-      if (isAbort(err) || !isActive(token)) return;
-      mount(results, errorBox(err.message, load));
+      if (isAbort(err) || !isActive(token) || seq !== loads) return;
+      mount(artistStrip); artistStrip.hidden = true;
+      mount(results, errorBox(err, load));
       mount(resultsHead);
       mount(pagerSlot);
     } finally {
-      results.classList.remove("is-refreshing");
-      results.setAttribute("aria-busy", "false");
+      if (seq === loads) {
+        mount(loading);
+        results.classList.remove("is-refreshing");
+        results.setAttribute("aria-busy", "false");
+      }
     }
+  }
+
+  // Placeholder rows when there is no list yet (in their own slot, see `loading`),
+  // otherwise the old list dimmed until the new one comes.
+  function showLoading() {
+    results.setAttribute("aria-busy", "true");
+    if (!results.firstChild || results.querySelector(".empty, .error-box")) {
+      mount(resultsHead); mount(results); mount(pagerSlot);
+      mount(loading, skeletonRows(10));
+    } else results.classList.add("is-refreshing");
   }
 
   // Every result of the search that was just shown (its request `p`), read
@@ -293,10 +325,10 @@ route("search", async (view, { params, token }) => {
         hasFilters()
           ? "Try removing a filter, or search for part of a word."
           : "Check the spelling, or search for part of the artist or title.",
-        hasFilters() ? h("button.btn.btn-ghost.btn-small", {
+        [didYouMean(data.suggest), hasFilters() ? h("button.btn.btn-ghost.btn-small", {
           type: "button",
           onclick: clearing(Object.fromEntries(["ext", "lossless", "hires", "kind", ...ADVANCED].map((k) => [k, ""]))),
-        }, "Clear filters") : null));
+        }, "Clear filters") : null]));
       mount(pagerSlot);
       return;
     }
@@ -312,7 +344,9 @@ route("search", async (view, { params, token }) => {
           : `All ${num(data.total)} of these songs, on every page, to a playlist`,
       }));
     }
-    resultsHead.append(findCoversButton(() => data.items.map((t) => t.path), () => results));
+    // Null for non-admins; append() would print that as the word "null".
+    const findCovers = findCoversButton(() => data.items.map((t) => t.path), () => results);
+    if (findCovers) resultsHead.append(findCovers);
     mount(results, trackTable(data.items, {
       columns: browsing ? ["album", "format", "quality", "added", "length"] : ["album", "year", "format", "quality", "length"],
       sort: p.sort, dir: p.dir,
@@ -327,20 +361,24 @@ route("search", async (view, { params, token }) => {
 
   // The strip of artists whose name matches the search text (up to 10). Only
   // with two or more characters and no artist filter; otherwise, and when
-  // nothing matches or the request fails, the strip is hidden.
+  // nothing matches or the request fails, the strip is hidden. Fetches only:
+  // resolves to the function that draws the strip (null when a newer search
+  // took over), which load() calls together with the results.
   async function loadArtists() {
+    const hide = () => { mount(artistStrip); artistStrip.hidden = true; };
     const q = (state.q || "").trim();
-    if (q.length < 2 || state.artist) { mount(artistStrip); artistStrip.hidden = true; return; }
+    if (q.length < 2 || state.artist) return hide;
     try {
       const data = await api.get("artists", { q, size: 10, sort: "tracks" }, "artist-strip");
-      if (!isActive(token)) return;
-      artistStrip.hidden = !data.items.length;
-      mount(artistStrip,
-        h("h2.strip-title", data.total > 10 ? `Artists (${num(data.total)})` : "Artists"),
-        h("div.strip-scroll", data.items.map((a) => artistTile(a, { compact: true }))),
-      );
+      return () => {
+        artistStrip.hidden = !data.items.length;
+        mount(artistStrip,
+          h("h2.strip-title", data.total > 10 ? `Artists (${num(data.total)})` : "Artists"),
+          h("div.strip-scroll", data.items.map((a) => artistTile(a, { compact: true }))),
+        );
+      };
     } catch (err) {
-      if (!isAbort(err)) artistStrip.hidden = true;
+      return isAbort(err) ? null : hide;
     }
   }
 
@@ -352,6 +390,13 @@ route("search", async (view, { params, token }) => {
     recentStrip.hidden = !browsing;
     if (!browsing || recentLoaded) return;
     recentLoaded = true;
+    // Hold the strip's place with empty tiles, so the results below do not jump
+    // down when the covers arrive.
+    mount(recentStrip,
+      h("h2.strip-title", "New in the crate"),
+      h("div.crate", { "aria-hidden": "true" }, Array.from({ length: 8 }, () => h("div.album-tile",
+        h("div.cover.skeleton"), h("span.album-title", "\u00a0", h("br"), "\u00a0"), h("span.album-meta", "\u00a0")))),
+    );
     try {
       const items = await api.get("recent", { n: 12 });
       if (!isActive(token)) return;
@@ -364,7 +409,10 @@ route("search", async (view, { params, token }) => {
           coverSource: r.dir === "Mix" ? { track: r.first_path } : null,
         }))),
       );
-    } catch { recentStrip.hidden = true; }
+    } catch {
+      // Fetched again next time: no placeholder tiles left behind.
+      mount(recentStrip); recentStrip.hidden = true; recentLoaded = false;
+    }
   }
 
   // ---------------------------------------------------------------- live typing
@@ -381,7 +429,8 @@ route("search", async (view, { params, token }) => {
   // that empty result is already on the page).
   api.get("summary").then((s) => {
     if (!s) return;
-    input.placeholder = `Search ${num(s.tracks)} tracks`;
+    // The longest that fits: a small phone with large text gets just "Search".
+    input.placeholder = longestFitting(input, [`Search ${num(s.tracks)} tracks`, "Search the library", "Search"]);
     libraryEmpty = s.tracks === 0;
     if (libraryEmpty && results.querySelector(".empty")) mount(results, emptyLibrary());
   }).catch(() => {});

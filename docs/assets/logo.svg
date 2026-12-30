@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Music Dash logo">
+  <!-- Music Dash logo: the banner's iPod on a square tile. Every animation
+       repeats within 3 s, so frames taken over 3 s loop without a seam (the
+       organisation avatar is a GIF made that way). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a0b26"/>
+      <stop offset=".6" stop-color="#1a1250"/>
+      <stop offset="1" stop-color="#3b1d74"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="256" cy="230" r="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8a63ff" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#8a63ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3c3c49"/>
+      <stop offset=".5" stop-color="#1c1c25"/>
+      <stop offset="1" stop-color="#0b0b10"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".16"/>
+      <stop offset=".4" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#191c40"/>
+      <stop offset="1" stop-color="#0a0b1c"/>
+    </linearGradient>
+    <linearGradient id="art" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd84a"/>
+      <stop offset="1" stop-color="#ff7a3d"/>
+    </linearGradient>
+    <linearGradient id="wheel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d3d4b"/>
+      <stop offset="1" stop-color="#1c1c25"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f5c518" stop-opacity="0"/>
+      <stop offset="1" stop-color="#f5c518"/>
+    </linearGradient>
+    <clipPath id="clip"><rect x="166" y="92" width="180" height="128" rx="8"/></clipPath>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+
+  <!-- body -->
+  <rect x="140" y="64" width="232" height="388" rx="40" fill="url(#body)" stroke="#5c5c6c" stroke-opacity=".7" stroke-width="2"/>
+  <rect x="140" y="64" width="232" height="388" rx="40" fill="url(#shine)"/>
+
+  <!-- screen -->
+  <rect x="160" y="86" width="192" height="140" rx="12" fill="#000"/>
+  <rect x="166" y="92" width="180" height="128" rx="8" fill="url(#screen)"/>
+  <g clip-path="url(#clip)">
+    <rect x="178" y="106" width="66" height="66" rx="6" fill="url(#art)"/>
+    <circle cx="211" cy="139" r="24" fill="#17123a" opacity=".85"/>
+    <circle cx="211" cy="139" r="8" fill="#f5c518"/>
+    <circle cx="211" cy="139" r="2" fill="#17123a"/>
+    <g fill="#f5c518">
+      <rect x="258" y="124" width="10" height="24" rx="2">
+        <animate attributeName="height" values="24;8;30;14;24" dur="1.5s" repeatCount="indefinite"/>
+        <animate attributeName="y" values="124;140;118;134;124" dur="1.5s" repeatCount="indefinite"/>
+      </rect>
+      <rect x="274" y="124" width="10" height="24" rx="2">
+        <animate attributeName="height" values="12;30;10;24;12" dur="1s" repeatCount="indefinite"/>
+        <animate attributeName="y" values="136;118;138;124;136" dur="1s" repeatCount="indefinite"/>
+      </rect>
+      <rect x="290" y="124" width="10" height="24" rx="2">
+        <animate attributeName="height" values="30;14;26;8;30" dur="1.5s" repeatCount="indefinite"/>
+        <animate attributeName="y" values="118;134;122;140;118" dur="1.5s" repeatCount="indefinite"/>
+      </rect>
+      <rect x="306" y="124" width="10" height="24" rx="2">
+        <animate attributeName="height" values="10;26;16;30;10" dur="3s" repeatCount="indefinite"/>
+        <animate attributeName="y" values="138;122;132;118;138" dur="3s" repeatCount="indefinite"/>
+      </rect>
+      <rect x="322" y="124" width="10" height="24" rx="2">
+        <animate attributeName="height" values="20;8;28;12;20" dur="1s" repeatCount="indefinite"/>
+        <animate attributeName="y" values="128;140;120;136;128" dur="1s" repeatCount="indefinite"/>
+      </rect>
+    </g>
+    <rect x="178" y="190" width="156" height="7" rx="3.5" fill="#fff" fill-opacity=".14"/>
+    <rect x="178" y="190" width="10" height="7" rx="3.5" fill="#f5c518">
+      <animate attributeName="width" values="10;156" dur="3s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <!-- click wheel with a light running round it -->
+  <circle cx="256" cy="342" r="84" fill="url(#wheel)" stroke="#50505f" stroke-opacity=".9" stroke-width="2"/>
+  <g>
+    <path d="M256 258 A 84 84 0 0 1 328 300" fill="none" stroke="url(#arc)" stroke-width="8" stroke-linecap="round"/>
+    <animateTransform attributeName="transform" type="rotate" values="0 256 342; 360 256 342" dur="3s" repeatCount="indefinite"/>
+  </g>
+  <circle cx="256" cy="342" r="30" fill="#13131a" stroke="#4c4c5a" stroke-width="2"/>
+  <text x="256" y="290" text-anchor="middle" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#d8d6e8" letter-spacing="1">MENU</text>
+  <g fill="#d8d6e8">
+    <path d="M200 342 l 9 -7 v 14 z M191 342 l 9 -7 v 14 z"/>
+    <rect x="188" y="335" width="2.5" height="14"/>
+    <path d="M312 342 l -9 -7 v 14 z M321 342 l -9 -7 v 14 z"/>
+    <rect x="321.5" y="335" width="2.5" height="14"/>
+    <path d="M243 390 l 11 6 l -11 6 z"/>
+    <rect x="258" y="390" width="3" height="12"/>
+    <rect x="264" y="390" width="3" height="12"/>
+  </g>
+</svg>

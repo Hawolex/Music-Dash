@@ -10,7 +10,8 @@ with the time of that state. So what was heard at work is heard at home too,
 also for episodes that are not on the iPod any more.
 
 POST /api/podcasts/ipod-settings {file} is called with that file (or null)
-each time an iPod is read here. For each feed this server subscribes to, the
+each time an iPod is read here. Podcasts are per user, so this is about the
+podcasts and listening state of the signed-in user. For each feed they follow, the
 file's settings are applied when they are newer than this server's own, or
 when this server never set any; then the file is returned with this server's
 settings merged in, for the browser to write back. Feeds this server does not
@@ -23,6 +24,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from . import podcasts
+from .auth import require_user
 from .db import execute_write, fetch_all, fetch_one
 from .guards import json_only
 
@@ -88,8 +90,8 @@ def _clean(entry: dict) -> dict | None:
             "settings_at": _iso(entry.get("settings_at")), "title": entry.get("title") or ""}
 
 
-def apply(entries: dict, local: list[dict]) -> list[str]:
-    """Apply the newer file entries to this server's podcasts; returns their titles."""
+def apply(entries: dict, local: list[dict], uid: int) -> list[str]:
+    """Apply the newer file entries to user `uid`'s podcast settings here; returns their titles."""
     applied = []
     for p in local:
         entry = _clean(entries.get(p["feed_url"]))
@@ -99,9 +101,10 @@ def apply(entries: dict, local: list[dict]) -> list[str]:
         if mine and (not theirs or theirs <= mine):
             continue
         start = _start_episode(p["id"], entry) if entry["direction"] == "forward" else None
-        execute_write("""UPDATE podcasts SET keep = %(k)s, direction = %(d)s, auto_sync = %(a)s,
-                                start_episode_id = %(s)s, settings_at = %(t)s WHERE id = %(id)s""",
-                      {"id": p["id"], "k": entry["keep"], "d": entry["direction"], "a": entry["auto_sync"],
+        execute_write("""UPDATE podcast_subscriptions SET keep = %(k)s, direction = %(d)s, auto_sync = %(a)s,
+                                start_episode_id = %(s)s, settings_at = %(t)s
+                         WHERE podcast_id = %(id)s AND user_id = %(u)s""",
+                      {"id": p["id"], "u": uid, "k": entry["keep"], "d": entry["direction"], "a": entry["auto_sync"],
                        "s": start, "t": theirs})
         applied.append(p["title"])
     return applied
@@ -112,25 +115,30 @@ def apply(entries: dict, local: list[dict]) -> list[str]:
 EPISODES_MAX = 300   # per feed in the file: the most recently touched ones
 
 
-def _local_episodes(podcast_id: int) -> list[dict]:
-    """The podcast's episodes that have any listening state here, most recently touched first, EPISODES_MAX at most."""
-    return fetch_all("""SELECT id, guid, played, position_ms, greatest(web_at, state_at) AS at
-                        FROM episodes WHERE podcast_id = %(p)s AND (played OR position_ms > 0 OR web_at IS NOT NULL OR state_at IS NOT NULL)
-                        ORDER BY greatest(web_at, state_at) DESC NULLS LAST, id DESC LIMIT %(n)s""",
-                     {"p": podcast_id, "n": EPISODES_MAX})
+def _local_episodes(podcast_id: int, uid: int) -> list[dict]:
+    """The podcast's episodes that user `uid` has any listening state for here, most
+    recently touched first, EPISODES_MAX at most."""
+    return fetch_all("""SELECT e.id, e.guid, st.played, st.position_ms, greatest(st.web_at, st.state_at) AS at
+                        FROM episode_states st JOIN episodes e ON e.id = st.episode_id
+                        WHERE e.podcast_id = %(p)s AND st.user_id = %(u)s
+                          AND (st.played OR st.position_ms > 0 OR st.web_at IS NOT NULL OR st.state_at IS NOT NULL)
+                        ORDER BY greatest(st.web_at, st.state_at) DESC NULLS LAST, e.id DESC LIMIT %(n)s""",
+                     {"p": podcast_id, "u": uid, "n": EPISODES_MAX})
 
 
-def apply_episodes(podcast_id: int, entries: dict) -> int:
-    """Take the newer episode states from the file: returns how many changed here.
+def apply_episodes(podcast_id: int, entries: dict, uid: int) -> int:
+    """Take the newer episode states from the file into user `uid`'s: returns how many changed here.
 
     A state taken over is stored as web state (web_at), so the next iPod sync
     pushes it onto the iPod the way a position saved by the web player is.
     """
     if not isinstance(entries, dict) or not entries:
         return 0
-    rows = fetch_all("""SELECT id, guid, played, position_ms, greatest(web_at, state_at) AS at
-                        FROM episodes WHERE podcast_id = %(p)s AND guid = ANY(%(g)s)""",
-                     {"p": podcast_id, "g": list(entries)[:EPISODES_MAX * 2]})
+    rows = fetch_all("""SELECT e.id, e.guid, coalesce(st.played, false) AS played, coalesce(st.position_ms, 0) AS position_ms,
+                               greatest(st.web_at, st.state_at) AS at
+                        FROM episodes e LEFT JOIN episode_states st ON st.episode_id = e.id AND st.user_id = %(u)s
+                        WHERE e.podcast_id = %(p)s AND e.guid = ANY(%(g)s)""",
+                     {"p": podcast_id, "u": uid, "g": list(entries)[:EPISODES_MAX * 2]})
     changed = 0
     for r in rows:
         st = entries.get(r["guid"])
@@ -146,45 +154,48 @@ def apply_episodes(podcast_id: int, entries: dict) -> int:
             position = 0
         if played == bool(r["played"]) and position == int(r["position_ms"] or 0):
             continue
-        execute_write("UPDATE episodes SET played = %(pl)s, position_ms = %(pos)s, web_at = %(t)s WHERE id = %(id)s",
-                      {"id": r["id"], "pl": played, "pos": position, "t": theirs})
+        podcasts.save_state(uid, r["id"], played=played, position_ms=position, at=theirs)
         changed += 1
     return changed
 
 
-def _episodes_out(podcast_id: int) -> dict:
-    """This server's episode states for the file: guid -> {played, position_ms, at}. States without a time are left out."""
+def _episodes_out(podcast_id: int, uid: int) -> dict:
+    """User `uid`'s episode states for the file: guid -> {played, position_ms, at}. States without a time are left out."""
     return {r["guid"]: {"played": bool(r["played"]), "position_ms": int(r["position_ms"] or 0), "at": _iso(r["at"])}
-            for r in _local_episodes(podcast_id) if r["at"]}
+            for r in _local_episodes(podcast_id, uid) if r["at"]}
 
 
-def _local() -> list[dict]:
-    """Every podcast here with its settings, and the guid and date of its start episode (what the file carries)."""
-    return fetch_all("""SELECT p.id, p.feed_url, p.title, p.keep, p.direction, p.auto_sync, p.settings_at,
+def _local(uid: int) -> list[dict]:
+    """Every podcast user `uid` follows here with their settings, and the guid and
+    date of their start episode (what the file carries)."""
+    return fetch_all("""SELECT p.id, p.feed_url, p.title, s.keep, s.direction, s.auto_sync, s.settings_at,
                                e.guid AS start_guid, e.published AS start_published
-                        FROM podcasts p LEFT JOIN episodes e ON e.id = p.start_episode_id ORDER BY p.id""")
+                        FROM podcast_subscriptions s JOIN podcasts p ON p.id = s.podcast_id
+                        LEFT JOIN episodes e ON e.id = s.start_episode_id
+                        WHERE s.user_id = %(u)s ORDER BY p.id""", {"u": uid})
 
 
 @router.post("/api/podcasts/ipod-settings", dependencies=[Depends(json_only)])
-def ipod_settings(body: SettingsFile):
-    """Apply the iPod's settings file here (settings, then episode states) and
-    return it with this server's settings and states merged in."""
+def ipod_settings(body: SettingsFile, user: dict = Depends(require_user)):
+    """Apply the iPod's settings file to my podcasts here (settings, then episode
+    states) and return it with my settings and states merged in."""
+    uid = user["id"]
     file = body.file if isinstance(body.file, dict) else {}
     entries = file.get("podcasts") if isinstance(file.get("podcasts"), dict) else {}
-    local = _local()
-    applied = apply(entries, local)
+    local = _local(uid)
+    applied = apply(entries, local, uid)
     episodes = 0
     for p in local:
         entry = entries.get(p["feed_url"])
         if isinstance(entry, dict):
-            episodes += apply_episodes(p["id"], entry.get("episodes"))
+            episodes += apply_episodes(p["id"], entry.get("episodes"), uid)
     if applied or episodes:
         podcasts.refresher.wake()   # the window may have changed: download what is in it now
     merged = dict(entries)
-    for p in _local():
+    for p in _local(uid):
         merged[p["feed_url"]] = {"title": p["title"], "keep": p["keep"], "direction": p["direction"],
                                  "auto_sync": p["auto_sync"], "start_guid": p["start_guid"],
                                  "start_published": _iso(p["start_published"]), "settings_at": _iso(p["settings_at"]),
-                                 "episodes": _episodes_out(p["id"])}
+                                 "episodes": _episodes_out(p["id"], uid)}
     out = {"version": VERSION, "written_at": datetime.now(timezone.utc).isoformat(), "podcasts": merged}
     return {"file": out, "applied": applied, "episodes": episodes}

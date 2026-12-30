@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="137 61 238 394">
+  <!-- Music Dash mark: the iPod of the README banner and docs/assets/logo.svg, without
+       its tile, MENU text and button signs (too small to read here). Made from
+       logo.svg; logo-mark-still.svg is the same without the animation. -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3c3c49"/>
+      <stop offset=".5" stop-color="#1c1c25"/>
+      <stop offset="1" stop-color="#0b0b10"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".16"/>
+      <stop offset=".4" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#191c40"/>
+      <stop offset="1" stop-color="#0a0b1c"/>
+    </linearGradient>
+    <linearGradient id="art" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd84a"/>
+      <stop offset="1" stop-color="#ff7a3d"/>
+    </linearGradient>
+    <linearGradient id="wheel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d3d4b"/>
+      <stop offset="1" stop-color="#1c1c25"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f5c518" stop-opacity="0"/>
+      <stop offset="1" stop-color="#f5c518"/>
+    </linearGradient>
+    <clipPath id="clip"><rect x="166" y="92" width="180" height="128" rx="8"/></clipPath>
+  </defs>
+
+
+  <!-- body -->
+  <rect x="140" y="64" width="232" height="388" rx="40" fill="url(#body)" stroke="#5c5c6c" stroke-opacity=".7" stroke-width="2"/>
+  <rect x="140" y="64" width="232" height="388" rx="40" fill="url(#shine)"/>
+
+  <!-- screen -->
+  <rect x="160" y="86" width="192" height="140" rx="12" fill="#000"/>
+  <rect x="166" y="92" width="180" height="128" rx="8" fill="url(#screen)"/>
+  <g clip-path="url(#clip)">
+    <rect x="178" y="106" width="66" height="66" rx="6" fill="url(#art)"/>
+    <circle cx="211" cy="139" r="24" fill="#17123a" opacity=".85"/>
+    <circle cx="211" cy="139" r="8" fill="#f5c518"/>
+    <circle cx="211" cy="139" r="2" fill="#17123a"/>
+    <g fill="#f5c518">
+      <rect x="258" y="124" width="10" height="24" rx="2">
+      </rect>
+      <rect x="274" y="124" width="10" height="24" rx="2">
+      </rect>
+      <rect x="290" y="124" width="10" height="24" rx="2">
+      </rect>
+      <rect x="306" y="124" width="10" height="24" rx="2">
+      </rect>
+      <rect x="322" y="124" width="10" height="24" rx="2">
+      </rect>
+    </g>
+    <rect x="178" y="190" width="156" height="7" rx="3.5" fill="#fff" fill-opacity=".14"/>
+    <rect x="178" y="190" width="10" height="7" rx="3.5" fill="#f5c518">
+    </rect>
+  </g>
+
+  <!-- click wheel with a light running round it -->
+  <circle cx="256" cy="342" r="84" fill="url(#wheel)" stroke="#50505f" stroke-opacity=".9" stroke-width="2"/>
+  <g>
+    <path d="M256 258 A 84 84 0 0 1 328 300" fill="none" stroke="url(#arc)" stroke-width="8" stroke-linecap="round"/>
+  </g>
+  <circle cx="256" cy="342" r="30" fill="#13131a" stroke="#4c4c5a" stroke-width="2"/>
+</svg>

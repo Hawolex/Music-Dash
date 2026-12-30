@@ -27,7 +27,7 @@ the repository.
 |---|---|
 | [Archivo](https://fonts.google.com/specimen/Archivo) font | SIL Open Font License 1.1 |
 | [JetBrains Mono](https://www.jetbrains.com/lp/mono/) font | SIL Open Font License 1.1 |
-| [Phosphor Icons](https://phosphoricons.com) 2.1.1 (light and fill) | MIT |
+| [Phosphor Icons](https://phosphoricons.com) 2.1.1 (light and fill; cut down at build time to the icons the app uses) | MIT |
 
 Python packages and the base images (`python:3.12-slim`, `postgres:17-alpine`) are
 installed from their usual registries under their own licences.

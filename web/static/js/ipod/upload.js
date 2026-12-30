@@ -2,6 +2,7 @@
 // file is read from the iPod drive and sent as the request body; the server
 // files it under Artist/Album and never overwrites anything.
 
+import { forgetKept } from "../api.js";
 import * as device from "./device.js";
 
 /** Upload one iPod track (as listed by /api/ipod/read). Resolves to the server's answer. */
@@ -24,6 +25,7 @@ export async function uploadTrack(t, signal) {
     try { const b = await res.json(); if (typeof b.detail === "string") detail = b.detail; } catch { /* not JSON */ }
     throw new Error(detail);
   }
+  forgetKept();   // new songs: lists kept for Back are out of date
   return res.json();
 }
 

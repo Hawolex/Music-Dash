@@ -23,7 +23,7 @@ STATIC = Path(__file__).resolve().parent.parent / "web" / "static"
 
 # Classes that are meant to have no rule: page wrappers and hooks used only from JS.
 HOOKS = {
-    "artist-loading", "artists-page", "copy-delete", "dupes-page", "favs-page",
+    "artist-loading", "copy-delete", "dupes-page", "favs-page",
     "hero-figure", "import-link", "import-page", "link", "pl-editor", "pl-find", "pl-find-genre",
     "pl-find-rating", "pl-find-stars", "pl-page", "pod-results", "pod-subs", "profile-stat",
     "results", "search", "sort-page", "sql-output", "sql-page", "switch-label", "users-panel",

@@ -5,3 +5,6 @@ psycopg-pool==3.2.4
 mutagen==1.47.0
 Pillow==11.0.0
 cryptography==44.0.0
+# Picked up by uvicorn when installed: a faster event loop and HTTP parser.
+uvloop==0.21.0
+httptools==0.6.4

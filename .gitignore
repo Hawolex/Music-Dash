@@ -6,3 +6,8 @@
 # Runtime data, caches and logs
 __pycache__/
 *.pyc
+
+# Data of a running install (database, caches, podcast episodes, uploads).
+# The empty folders are kept so a fresh clone has them, owned by the user who cloned.
+/data/*/*
+!/data/*/.gitkeep

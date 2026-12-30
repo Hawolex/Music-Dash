@@ -42,8 +42,8 @@ No iTunes. No subscription. No cloud. Just your music.
 
 ### 🎧 Plays it all
 MP3, FLAC and AAC/Apple Lossless (`.m4a`), hi-res included, right in the browser. A
-queue that survives reloads, a pop-out mini player, and media keys, lock-screen and
-car controls.
+queue that survives reloads, the next song loaded before it starts, a sleep timer, a
+pop-out mini player, and media keys, lock-screen and car controls.
 
 </td>
 <td width="33%" valign="top">
@@ -66,8 +66,9 @@ lights up and follows the song. Click a line to jump there.
 
 ### 📱 Subsonic app support
 Music Dash speaks the Subsonic/OpenSubsonic API, the standard that dozens of music
-apps use. Add your server in **Substreamer** or **Amperfy** (iPhone), **DSub**,
-**Tempo** or **Ultrasonic** (Android) and stream the whole library: offline
+apps use. Make an app password on your profile, add your server in **Substreamer**
+or **Amperfy** (iPhone), **DSub**, **Tempo** or **Ultrasonic** (Android) and stream
+the whole library: offline
 downloads, lower bit rates on mobile data, Instant Mix, play queues that move
 between devices. **Amperfy plays your podcasts too.**
 
@@ -83,8 +84,9 @@ picture of *your* exact model and colour.
 <td valign="top">
 
 ### 🎙️ Podcasts
-Subscribe, and Music Dash keeps the next episodes downloaded. Where you stopped is
-shared between the web player, apps like Amperfy and the iPod.
+Everyone follows their own podcasts, and Music Dash keeps the next episodes
+downloaded (once, however many follow one). Play them faster or slower; where
+you stopped is shared between the web player, apps like Amperfy and your iPod.
 
 </td>
 </tr>
@@ -92,8 +94,9 @@ shared between the web player, apps like Amperfy and the iPod.
 <td valign="top">
 
 ### 🔎 Search that knows audio
-Filter by format, quality, genre, year and length. Messy genre tags
-such as `Hip-Hop`, `hip hop` and `Rap/Hip Hop` are cleaned up automatically.
+Type "artist song" in any order, or filter by format, quality, genre, year and length.
+A typo gets a "Did you mean …?". Messy genre tags such as `Hip-Hop`, `hip hop` and
+`Rap/Hip Hop` are cleaned up automatically.
 
 </td>
 <td valign="top">
@@ -152,19 +155,23 @@ own window like an app.
 You need Docker with Compose and a folder of music.
 
 ```bash
-git clone https://github.com/Hawolex/Music-Dash.git
-cd Music-Dash
-cp .env.example .env && chmod 600 .env
-$EDITOR .env          # set MUSIC_DIR, DB_PASSWORD and MD_ADMIN_PASSWORD
+mkdir music-dash && cd music-dash
+curl -fLO https://raw.githubusercontent.com/Hawolex/Music-Dash/main/compose.yml
+curl -fL -o .env https://raw.githubusercontent.com/Hawolex/Music-Dash/main/.env.example
+chmod 600 .env && nano .env    # set MUSIC_DIR and DB_PASSWORD; that is all
 docker compose up -d
 ```
 
-Open **`http://<your-server>:8095`** and log in as `admin`. The first scan reads
-every file's tags (about 30 minutes for ~27,000 files on a slow disk). You can
-start listening right away: the library fills up as the scan goes.
+Open **`http://<your-server>:8095`** within 15 minutes. A short setup makes your
+admin account and asks what may go online; a quick tour shows the rest. The first
+scan reads every file's tags (about 30 minutes for ~27,000 files on a slow disk).
+You can start listening right away: the library fills up as the scan goes.
+
+Everything Music Dash keeps is in the `data` folder next to `compose.yml`: easy to
+see and back up, no hidden docker volumes.
 
 👉 **Everything else is in the [install guide](docs/install.md):** every setting,
-single sign-on, music apps, iPod sync, importing, upgrading and troubleshooting.
+single sign-on step by step, music apps, iPod sync, importing, upgrading and troubleshooting.
 
 ## 🧩 How it fits together
 
@@ -181,14 +188,15 @@ flowchart LR
 
 Three containers: **`db`** (Postgres), **`indexer`** (keeps the database in step with
 the music folder) and **`web`** (the site and the API). The web side reads the
-catalogue through a read-only database role, and the music folder is mounted read-only
-unless you switch on the tools that move files.
+catalogue through a read-only database role, and nothing in the music folder changes
+until an admin switches on the tools that move or delete files.
 
 ## 📚 Documentation
 
 | Document | What is in it |
 |---|---|
 | 🛠️ [Install guide](docs/install.md) | Setup, every `.env` setting, features one by one, users, apps, importing, upgrading |
+| ⬆️ [Update](docs/update.md) | When the site says "Update available": one command, and what to check first |
 | 📝 [Changelog](docs/CHANGELOG.md) | What changed when |
 | 📊 [Measurements](docs/metrics.md) | Memory, CPU, disk and streaming traffic, measured on a real library |
 | 🎧 [iPod models](docs/ipod-models.md) | Every iPod model Music Dash can recognise |

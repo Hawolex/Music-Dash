@@ -78,13 +78,19 @@ class _Handler(FileSystemEventHandler):
     def _rel(self, path) -> str | None:
         """An event path relative to the library root ("" for the root itself).
 
-        None for an empty path or one outside the library.
+        None for an empty path, one outside the library, or a name that is not
+        UTF-8 (the database cannot store it; the full scan skips it the same way).
         """
         if isinstance(path, bytes):
             path = os.fsdecode(path)
         if not path:
             return None
         rel = os.path.relpath(path, self.root).replace(os.sep, "/")
+        try:
+            rel.encode("utf-8")
+        except UnicodeEncodeError:
+            log.warning("skipping a change to a non-UTF-8 name: %r", rel)
+            return None
         return None if rel.startswith("..") else ("" if rel == "." else rel)
 
     def on_any_event(self, event: FileSystemEvent) -> None:

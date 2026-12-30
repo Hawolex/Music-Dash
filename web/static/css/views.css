@@ -34,6 +34,14 @@
 .section-title .count { font-size: var(--fs-sm); font-weight: 500; color: var(--text-3); font-stretch: 100%; font-variant-numeric: tabular-nums; }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s5); }
+/* Artists: the sort buttons switch to short labels when the page is narrow for
+   its text size (em, so larger text counts too). */
+.artists-page { container-type: inline-size; }
+.seg-short { display: none; }
+@container (max-width: 26em) {
+  .artists-page .seg-long { display: none; }
+  .artists-page .seg-short { display: inline; }
+}
 .filter-wrap { position: relative; flex: 0 1 340px; }
 .filter-wrap > i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
 .filter-input { width: 100%; padding-left: 36px; border-radius: var(--r-pill); }
@@ -63,6 +71,7 @@
   line-height: 1.08;
   color: var(--text);
   caret-color: var(--accent);
+  text-overflow: ellipsis;   /* a placeholder too long for a small phone ends in "…" */
 }
 .search-input::placeholder { color: var(--text-3); opacity: 0.55; }
 .search-input::-webkit-search-cancel-button, .search-input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
@@ -81,7 +90,7 @@
   animation: view-in 280ms var(--ease-out);
 }
 .filter-panel[hidden] { display: none; }
-.filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s4) var(--s5); }
+.filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: var(--s4) var(--s5); }
 .field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .active-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .active-filters[hidden] { display: none; }
@@ -90,6 +99,8 @@
 .strip-title { font-size: var(--fs-md); font-weight: 650; font-stretch: var(--stretch-tight); margin-bottom: var(--s3); }
 .artist-strip, .recent-strip { margin-top: var(--s6); }
 .artist-strip[hidden], .recent-strip[hidden] { display: none; }
+/* The search page's first-load placeholder rows (js/views/search.js): no box when empty. */
+.results-loading:empty { display: none; }
 .strip-scroll {
   display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: var(--s4);
   overflow-x: auto; padding-bottom: var(--s2);
@@ -239,6 +250,8 @@
 
 .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); margin-top: var(--s7); }
 .stats-loading .stats-grid { margin-top: var(--s5); }
+.stats-most-played .section-title { margin-bottom: var(--s1); }
+.stats-note { margin: 0 0 var(--s4); font-size: var(--fs-sm); }
 
 /* ----------------------------------------------------------------- duplicates */
 
@@ -294,14 +307,15 @@
   font-family: var(--font-code); font-size: 0.85rem; line-height: 1.65;
   color: var(--text); tab-size: 2;
 }
+/* The status line and the buttons; the buttons go under the status on narrow screens. */
 .editor-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s4);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4);
   padding: var(--s3) var(--s3) var(--s3) var(--s5);
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--raised) 60%, transparent);
 }
-.sql-status { font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.editor-actions { display: flex; gap: var(--s2); align-items: center; }
+.sql-status { min-width: 0; font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.editor-actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-left: auto; }
 .sql-error { font-family: var(--font-code); font-size: 0.85rem; }
 
 .grid-wrap {
@@ -326,6 +340,8 @@
 .aside-title { font-size: var(--fs-md); font-weight: 650; font-stretch: var(--stretch-tight); }
 .aside-title + * { margin-bottom: var(--s4); }
 .example-list { display: grid; gap: 2px; }
+/* Until the examples come (8 rows, 282 px): the schema below keeps its place. */
+.example-list:empty { min-height: 282px; }
 .example {
   display: flex; align-items: center; gap: var(--s2); width: 100%;
   padding: 7px var(--s3); border-radius: var(--r-pill);
@@ -413,6 +429,15 @@
   padding: var(--s3) var(--s3); border-radius: var(--r-sleeve); }
 .sort-row:hover { background: var(--raised); }
 .sort-row.is-done { opacity: 0.4; pointer-events: none; transition: opacity 0.3s; }
+/* "What gets moved where?" above the list. */
+.sort-help { margin-bottom: var(--s4); font-size: var(--fs-sm); color: var(--text-2); }
+.sort-help p { margin: 0 0 var(--s2); max-width: 70ch; }
+.sort-help-kinds { display: grid; gap: var(--s2); margin: 0 0 var(--s3); padding: 0; list-style: none; }
+.sort-help-kinds li { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0 var(--s3); }
+/* The list rows hide their kind on a phone; the help keeps it, it is what the help is about. */
+.sort-help-kinds .sort-kind { display: block; }
+.sort-help-ex { grid-column: 2; font-family: var(--font-code); font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: anywhere; }
+@media (max-width: 600px) { .sort-help-kinds li { grid-template-columns: 1fr; } .sort-help-ex { grid-column: 1; } }
 .sort-kind { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); }
 .sort-kind[data-kind="album"] { color: var(--accent-ink); }
 .sort-paths { display: grid; min-width: 0; }
@@ -498,6 +523,8 @@ tr:not(:hover) .ipod-row-btn, tr:not(:hover) .pl-row-btn { opacity: 0; }
 
 .ipod-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 .ipod-page .page-head { margin-bottom: 0; }
+/* Until the device panel is drawn in full (js/views/ipod.js): the panels keep their place, unseen. */
+.ipod-page.is-loading > :not(.page-head) { visibility: hidden; }
 .ipod-panel { display: grid; gap: var(--s3); padding: var(--s5); border-radius: var(--r-panel);
   background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
 .ipod-panel[hidden], .ipod-panel:empty { display: none; }
@@ -578,13 +605,13 @@ tr:not(:hover) .ipod-row-btn, tr:not(:hover) .pl-row-btn { opacity: 0; }
 .pod-found { display: grid; gap: var(--s4); padding: var(--s5); border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
 .pod-found .section-title { margin: 0; display: flex; align-items: center; gap: var(--s2); }
 .pod-found-close { margin-left: auto; }
-.pod-result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s4); }
+.pod-result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: var(--s4); }
 .pod-result { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--s3); align-items: start; }
 .pod-result-meta { display: grid; gap: 2px; justify-items: start; min-width: 0; }
 .pod-result-meta .btn, .pod-result-meta .pod-tag { margin-top: 6px; }
 
 /* Subscription cards */
-.pod-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: var(--s4); }
+.pod-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: var(--s4); }
 .pod-card { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--s4); align-items: start;
   padding: var(--s4); border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line);
   transition: box-shadow var(--t-fast) var(--ease-out); }
@@ -599,7 +626,8 @@ tr:not(:hover) .ipod-row-btn, tr:not(:hover) .pl-row-btn { opacity: 0; }
   border-radius: var(--r-pill); background: var(--ground-deep); }
 .pod-chip i { color: var(--text-3); }
 .pod-chip.is-ipod, .pod-chip.is-ipod i { color: var(--accent-ink); }
-.pod-chip.is-next, .pod-chip.is-next i { color: var(--ok-ink); }
+/* On the chip's grey the usual green is too faint (3.6:1): more of the text colour in it. */
+.pod-chip.is-next, .pod-chip.is-next i { color: color-mix(in srgb, var(--series-3) 45%, var(--text)); }
 .pod-chip-sub { color: var(--text-3); }
 .pod-settings { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding-top: var(--s2); border-top: 1px solid var(--line); }
 .pod-setting { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); }
@@ -635,7 +663,7 @@ tr:not(:hover) .ipod-row-btn, tr:not(:hover) .pl-row-btn { opacity: 0; }
 .pod-ep.is-played .pod-play { opacity: 0.5; }
 .pod-ep-main { display: grid; gap: 4px; min-width: 0; }
 .pod-ep-side { display: grid; gap: var(--s2); justify-items: end; }
-.pod-ep-actions { display: flex; gap: var(--s2); }
+.pod-ep-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }   /* the buttons take two rows on a small phone */
 .pod-start-mark { margin-left: 6px; color: var(--ok-ink); }
 .pod-progress { height: 4px; width: min(100%, 360px); border-radius: var(--r-pill); background: var(--raised-2); overflow: hidden; }
 .pod-progress > span { display: block; height: 100%; background: var(--accent); }
@@ -689,6 +717,8 @@ tr:not(:hover) .ipod-row-btn, tr:not(:hover) .pl-row-btn { opacity: 0; }
 .pl-kicker .text-link { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); text-decoration: none; }
 .pl-kicker .text-link:hover { color: var(--text); }
 .pl-head .hero-actions { margin-top: var(--s2); align-items: center; }
+.pl-shared { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.pl-smart i { color: var(--accent); }
 .pl-hint { margin-bottom: var(--s3); font-size: var(--fs-sm); color: var(--text-3); }
 .pl-edit-head, .pl-edit { width: 1%; white-space: nowrap; text-align: right; }
 .pl-edit-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-pill); color: var(--text-3); font-size: 1.05rem; }
@@ -700,6 +730,7 @@ tr:not(:hover) .pl-edit-btn:not(:focus-visible) { opacity: 0.35; }
    and "Add to playlist" are in the long-press menu, so the title gets their room. */
 @media (max-width: 480px) {
   .pl-tracks .ipod-row-btn, .pl-tracks .pl-row-btn { display: none; }
+  .pl-row .pl-row-share { display: none; }   /* Share is in the long-press menu */
   .pl-edit-btn { width: 28px; height: 28px; }
 }
 .pl-tracks tr[draggable="true"] { cursor: grab; }
@@ -896,7 +927,8 @@ tr:not(:hover) .pl-find-plus:not(:focus-visible) { opacity: 0.5; }
 
 .ipod-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s3); }
 .ipod-stat { display: grid; gap: 2px; padding: var(--s3) var(--s4); border-radius: 10px; background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line); min-width: 0; }
-.ipod-stat-label { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+.ipod-stat-label { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3);
+  hyphens: auto; overflow-wrap: anywhere; }   /* "DOWN-LOADED" on a small phone, not past the card */
 .ipod-stat-value { font-size: var(--fs-lg); font-weight: 650; line-height: 1.2; }
 .ipod-stat-sub { font-size: var(--fs-xs); color: var(--text-3); display: grid; gap: 4px; min-width: 0; }
 /* Phones: the figures two by two (one per row pushed the list far down). */
@@ -937,7 +969,7 @@ tr:not(:hover) .pl-find-plus:not(:focus-visible) { opacity: 0.5; }
 .ipod-eject i { color: var(--accent-ink); }
 
 /* Queue and playlists side by side on wide screens */
-.ipod-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--s5); align-items: start; }
+.ipod-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: var(--s5); align-items: start; }
 .ipod-columns > .ipod-panel { min-width: 0; }
 .ipod-panel .section-title i { color: var(--accent-ink); margin-right: 2px; }
 .ipod-queue-row { padding: 8px var(--s3); }
@@ -979,3 +1011,12 @@ tr:not(:hover) .pl-find-plus:not(:focus-visible) { opacity: 0.5; }
 .pl-cur-list.is-picking .pl-cur-item { box-shadow: inset 2px 0 0 var(--line); }
 .pl-cur-list.is-picking .pl-cur-item.is-selected { box-shadow: inset 2px 0 0 var(--accent); }
 .pl-cur-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+
+/* Search found nothing: "Did you mean Linkin Park?" with each name a button
+   that looks like a link. */
+.search-suggest { margin-top: var(--s2); color: var(--text-2); }
+.link-btn {
+  background: none; border: 0; padding: 0; font: inherit; color: var(--accent-ink); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.link-btn:hover { color: var(--text); }

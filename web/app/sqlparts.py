@@ -30,6 +30,20 @@ TRACKNO = ("COALESCE(NULLIF(regexp_replace(split_part(t.tracknumber, '/', 1), '\
 DISCNO = """COALESCE(NULLIF(regexp_replace(split_part(t.discnumber, '/', 1), '\\D', '', 'g'), '')::int,
     NULLIF(substring(t.filename from '^(?:CD|Disc)?\\s*([1-9])(?:\\d\\d[-_. ]|[-_.]\\d\\d\\D)'), '')::int)"""
 
+def by_name(expr: str, direction: str = "") -> str:
+    """ORDER BY terms that sort `expr` as a name: case ignored, and names that start
+    with a letter (A-Z and accented letters) before names that start with a digit
+    or a sign, so "ABBA" comes before "10cc". `direction` ("DESC", "ASC NULLS
+    LAST", ...) applies to both terms; DESC turns the whole order round."""
+    d = f" {direction}" if direction else ""
+    return f"({expr} !~ '^[[:alpha:]]'){d}, lower({expr}){d}"
+
+
+# The text free-text search looks in (artist, title, album, artist folder, file
+# name; lower case). Match it with `{SEARCH_TEXT} LIKE lower(pattern)`: written
+# exactly like this it uses the trigram index tracks_search_trgm (db/sql/schema.sql).
+SEARCH_TEXT = "md_search_text(t.artist, t.title, t.album, t.folder_artist, t.filename)"
+
 # FLAC is lossless; m4a counts only when the bitrate says ALAC rather than AAC.
 LOSSLESS = "(t.ext = 'flac' OR (t.ext = 'm4a' AND t.bitrate_kbps >= 500))"
 

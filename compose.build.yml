@@ -1,0 +1,17 @@
+# Build the Music Dash images from this checkout instead of downloading them
+# (for development, or a server that runs its own changes). Add to .env:
+#
+#   COMPOSE_FILE=compose.yml:compose.build.yml
+#
+# (with a compose.override.yml as well: compose.yml:compose.build.yml:compose.override.yml)
+# and run  docker compose up -d --build .
+services:
+  indexer:
+    build:
+      context: .
+      dockerfile: indexer/Dockerfile
+    image: music-dash-indexer:local
+
+  web:
+    build: ./web
+    image: music-dash-web:local

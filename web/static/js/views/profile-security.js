@@ -3,9 +3,9 @@
 
 import { api } from "../api.js";
 import { setUser, ssoName } from "../auth.js";
-import { h, icon, mount, toast } from "../dom.js";
+import { h, icon, mount, toast, withReveal } from "../dom.js";
 
-const MIN_LENGTH = 6;
+const MIN_LENGTH = 10;
 
 /** The panel element for `me` (a USER object). */
 export function securitySection(me) {
@@ -14,7 +14,7 @@ export function securitySection(me) {
   const repeat = h("input.input", { type: "password", autocomplete: "new-password" });
   const error = h("p.form-error", { role: "alert", hidden: true });
   const submit = h("button.btn.btn-primary.btn-small", { type: "submit" }, "Change password");
-  const currentField = h("label.field", h("span", "Current password"), current);
+  const currentField = h("label.field", h("span", "Current password"), withReveal(current));
   const noPassword = h("p.ipod-muted", `You log in with ${ssoName()} and have no password yet. Set one to also log in by name.`);
 
   // Set the form up for an account with or without a password: the "current
@@ -61,8 +61,8 @@ export function securitySection(me) {
     noPassword,
     h("form.pw-form", { onsubmit: onSubmit, novalidate: true },
       currentField,
-      h("label.field", h("span", "New password"), next),
-      h("label.field", h("span", "Repeat new password"), repeat),
+      h("label.field", h("span", "New password"), withReveal(next)),
+      h("label.field", h("span", "Repeat new password"), withReveal(repeat)),
       error,
       h("div", submit)),
     h("p.profile-note", icon("info"), h("span", "Your session ends when you close the browser.")));

@@ -6,7 +6,7 @@
 //   const name = await askText({ title: "New name", value: p.name });   // null: cancelled
 //   const pick = await customBox({ title: "Which one?", build: (close) => ({ body: ... }) });
 
-import { h } from "./dom.js";
+import { h, withReveal } from "./dom.js";
 
 /** Show a modal box: title, optional text (line breaks are kept), optional
  *  extra content, Cancel and an OK button labelled `okLabel`. `danger` paints
@@ -53,7 +53,7 @@ export async function askText({ value = "", placeholder = "", okLabel = "Save", 
   });
   // The browser focuses the field when the box opens; select what is in it, so typing replaces it.
   input.addEventListener("focus", () => input.select(), { once: true });
-  const ok = await show({ ...rest, okLabel, body: input });
+  const ok = await show({ ...rest, okLabel, body: type === "password" ? withReveal(input) : input });
   if (!ok) return null;
   return type === "password" ? input.value : input.value.trim();
 }
@@ -63,8 +63,9 @@ export async function askText({ value = "", placeholder = "", okLabel = "Save", 
  *  { body, actions = [] }: `actions` are buttons put after Cancel, and anything
  *  in the box may call close(value). Resolves with that value, or with null
  *  when the box was cancelled (Cancel, Escape, a press outside). `wide` gives
- *  room for pictures. { title, text?, wide = false, build }. */
-export function customBox({ title, text = "", wide = false, build }) {
+ *  room for pictures; `cancelLabel` names the Cancel button ("Close" for a box
+ *  that only shows something). { title, text?, wide = false, build, cancelLabel }. */
+export function customBox({ title, text = "", wide = false, build, cancelLabel = "Cancel" }) {
   return new Promise((resolve) => {
     let result = null;
     const close = (value) => { result = value; box.close(); };
@@ -74,7 +75,7 @@ export function customBox({ title, text = "", wide = false, build }) {
         h("h2.dialog-title", title),
         text ? h("p.dialog-text", text) : null,
         body,
-        h("div.dialog-actions", h("button.btn.btn-ghost", { type: "button", onclick: () => box.close() }, "Cancel"), ...actions)));
+        h("div.dialog-actions", h("button.btn.btn-ghost", { type: "button", onclick: () => box.close() }, cancelLabel), ...actions)));
     box.addEventListener("pointerdown", (ev) => { if (ev.target === box) box.close(); });
     // As in show(): keys typed in the box do not reach the page's shortcuts.
     box.addEventListener("keydown", (ev) => ev.stopPropagation());

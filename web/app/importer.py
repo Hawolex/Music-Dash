@@ -9,7 +9,7 @@ Three sources, each mounted by compose.yml:
 - rips (RIPS_DIR -> /rips): ripped CDs. Files are moved into the library and
   the emptied rip folder is removed.
 - uploads (the `uploads` volume -> /uploads): albums sent from the browser
-  (importupload.py). Moved like rips; only offered when ALLOW_SORT is on.
+  (importupload.py). Moved like rips; only offered when sorting is switched on.
 
 A "unit" is a folder with audio (CD1/Disc 2 sub-folders belong to their
 parent), just like on the Sort page. Tags are read straight from the files
@@ -72,7 +72,7 @@ class Source:
 def sources() -> dict[str, Source]:
     """Configured sources by key. Downloads and rips count as configured when compose
     passed their host folder and the mount exists; uploads when the library is
-    writable (ALLOW_SORT and a read-write music folder) and its volume exists."""
+    writable (sorting switched on and a writable music folder) and its volume exists."""
     out = {}
     for key, label, root, mode, env in (("downloads", "Downloads", IMPORT_ROOT, "link", "IMPORT_HOST_DIR"),
                                         ("rips", "CD rips", RIPS_ROOT, "move", "RIPS_HOST_DIR")):

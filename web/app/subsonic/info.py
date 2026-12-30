@@ -15,6 +15,7 @@ from ..db import fetch_all, fetch_one
 from . import ids
 from .catalog import ARTIST_STARRED_AT, artist_tree
 from .models import SONG_COLUMNS, song_tree
+from .numbers import to_int
 from .respond import ApiError, ERR_MISSING_PARAM, ERR_NOT_FOUND
 
 SAME_ARTIST_SHARE = 0.3   # part of a similar-songs mix taken from the seed's own artist
@@ -25,10 +26,7 @@ COMPILATION_FOLDERS = ("various artists", "va")
 
 def _int(params, key: str, default: int, top: int) -> int:
     """A count parameter, between 1 and `top` (default when missing or not a number)."""
-    try:
-        return max(1, min(int(params.get(key, default)), top))
-    except (TypeError, ValueError):
-        return default
+    return max(1, min(to_int(params.get(key, default), default), top))
 
 
 def _seed(token: str) -> tuple[str, list[str], str | None]:

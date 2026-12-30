@@ -21,6 +21,8 @@ import { rowMenu } from "./playlists.js";
 import { securitySection } from "./profile-security.js";
 import { appsSection } from "./profile-apps.js";
 import { usersSection } from "./profile-users.js";
+import { isShared } from "./playlistshare.js";
+import { serverSection, tourSection } from "./profile-server.js";
 
 const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
 const onDate = (iso) => (iso ? longDate.format(new Date(iso)) : null);
@@ -70,6 +72,8 @@ route("profile", async (view, { token }) => {
     h("div.ipod-columns", favouritesSection(favs), securitySection(me)),
     appsSection(me),
     me.is_admin ? usersSection(me) : null,
+    me.is_admin ? serverSection() : null,
+    tourSection(),
   );
 });
 
@@ -104,7 +108,7 @@ function hero(me, counts) {
       stat("Playlists", counts.playlists, "yours", "#/playlists"),
       stat("Favourites", counts.favourites, "tracks, albums and artists", "#/favorites"),
       stat("iPods", counts.ipods, "registered to you", "#/ipod"),
-      stat("Podcasts", counts.podcasts, "shared by everyone", "#/podcasts")));
+      stat("Podcasts", counts.podcasts, "you follow", "#/podcasts")));
 }
 
 // ---------------------------------------------------------------- iPods
@@ -267,11 +271,11 @@ function ipodsSection(mine, others) {
 // ---------------------------------------------------------------- playlists
 
 /** "Your playlists" panel: every playlist as a link (right-click for the
- *  playlist menu) with its song count and
- *  length, tagged when it syncs to the iPod. `devs` (the known iPods) gives
+ *  playlist menu) with its song count and length (and who shared it, for a
+ *  list that is not mine), tagged when it syncs to the iPod. `devs` (the known iPods) gives
  *  the names for that tag. */
 function playlistsSection(pls, devs) {
-  const facts = (p) => [plural(p.tracks, "song"), p.seconds ? duration(p.seconds) : null].filter(Boolean).join(" · ");
+  const facts = (p) => [plural(p.tracks, "song"), p.seconds ? duration(p.seconds) : null, p.mine ? null : `by ${p.owner}`].filter(Boolean).join(" · ");
   // The tag of a playlist with iPod sync on: the names of the iPods it is
   // limited to, or just "iPod" when it goes to every iPod. Null when sync is off.
   const ipodTag = (p) => {
@@ -281,7 +285,7 @@ function playlistsSection(pls, devs) {
       icon("device-mobile-speaker"), names.length ? names.join(", ") : "iPod");
   };
   const rows = pls.map((p) => attachMenu(h("li", h("a.profile-row", { href: href("playlist", [String(p.id)]) },
-    icon("playlist"),
+    icon(isShared(p) ? "users-three" : "playlist"),
     h("span.profile-row-main",
       h("span.profile-row-title.ellipsis", p.name),
       h("span.ipod-muted", facts(p))),

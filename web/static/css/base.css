@@ -80,14 +80,10 @@ body {
   padding: var(--s1) var(--s2);
   flex: none;
 }
-.brand-disc {
-  width: 26px; height: 26px; border-radius: 50%;
-  background:
-    radial-gradient(circle, var(--accent) 0 26%, transparent 27%),
-    repeating-radial-gradient(circle, rgb(255 255 255 / 0.07) 0 1px, transparent 1px 3px),
-    #0f1517;
-  box-shadow: 0 0 0 1px var(--line-strong);
-}
+/* The Music Dash mark: the banner's iPod (img/logo-mark.svg, animated; a still
+   one with "reduce motion"). */
+.brand-mark { display: block; flex: none; line-height: 0; }
+.brand-mark img { display: block; width: auto; height: 34px; filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.35)); }
 .brand-word {
   font-size: 1.6rem;
   font-weight: 800;
@@ -112,6 +108,8 @@ body {
     radial-gradient(farthest-side at 50% 100%, var(--line-strong), transparent) bottom / 100% 10px no-repeat scroll;
 }
 .rail-group { display: grid; gap: 2px; }
+/* A group only admins see (Manage): its display rules must not bring it back. */
+.rail-group[hidden] { display: none; }
 .rail-group ul { display: grid; gap: 2px; }
 .rail-group-label {
   padding: 0 var(--s3) 4px;
@@ -151,6 +149,11 @@ body {
 .rail-figures dt { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; font-size: var(--fs-sm); line-height: 1.2; }
 .rail-figures dd { margin: 0 0 var(--s2); line-height: 1.2; }
 .rail-figures dd:last-child, .rail-figures dd:nth-child(4) { margin-bottom: 0; }
+/* Under the figures: the release that runs, and for admins a link when a newer one is out. */
+.rail-version { display: grid; gap: 2px; margin: 0; padding: 0 var(--s3); font-size: var(--fs-xs); color: var(--text-3); }
+.rail-version[hidden] { display: none; }
+.rail-update { display: inline-flex; align-items: center; gap: 4px; justify-self: start; color: var(--accent-ink); font-weight: 600; }
+.rail-update:hover { text-decoration: underline; }
 
 .rail-account { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
 .rail-account .user-chip { flex: 1 1 auto; min-width: 0; }
@@ -184,9 +187,9 @@ body {
 .view > * { max-width: var(--content-max); margin-inline: auto; }
 
 /* A view entering after navigation: one short, quiet fade. */
-.view-enter { animation: view-in 360ms var(--ease-out) both; }
+.view-enter { animation: view-in 140ms var(--ease-out) both; }
 @keyframes view-in {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0.4; transform: translateY(3px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -245,8 +248,8 @@ body {
     content: ""; display: block; height: 3px; margin-top: -1px;
   }
 
-  /* The player's own safe-area height and padding are in components.css (it loads later). */
-  .toast { bottom: calc(var(--player-h) + var(--tabbar-h) + var(--s4) + env(safe-area-inset-bottom)); }
+  /* The player's own safe-area height and padding, and the toast above the tab bar, are in
+     components.css: it loads later, so a rule here would lose to its base rules. */
 
   /* The floating avatar from profile.css is retired: the account row lives in the More sheet. */
   .rail .user-chip { display: none; }

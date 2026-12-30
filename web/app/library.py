@@ -1,18 +1,20 @@
 """Browse endpoints: artist index, a single artist, and a single album."""
 from fastapi import APIRouter, HTTPException, Query
 
+from . import artistindex
 from .db import fetch_all, fetch_one
-from .search import _escape_like
-from .sqlparts import DISCNO, GENRE_COUNTS, LOSSLESS, TRACK_COLUMNS, TRACKNO, YEAR
+from .sqlparts import DISCNO, GENRE_COUNTS, LOSSLESS, TRACK_COLUMNS, TRACKNO, YEAR, by_name
 
 router = APIRouter()
 
+# How `sort` orders the artist index: a key over one artistindex row.
 ARTIST_SORTS = {
-    "name": "lower(a.folder_artist) ASC",
-    "tracks": "a.tracks DESC, lower(a.folder_artist)",
-    "albums": "a.albums DESC, lower(a.folder_artist)",
-    "gb": "a.gb DESC, lower(a.folder_artist)",
+    "name": lambda a: a["name_rank"],
+    "tracks": lambda a: (-a["tracks"], a["name_rank"]),
+    "albums": lambda a: (-a["albums"], a["name_rank"]),
+    "gb": lambda a: (-a["gb"], a["name_rank"]),
 }
+
 
 @router.get("/api/artists")
 def artists(
@@ -23,27 +25,17 @@ def artists(
 ):
     """One page of the artist index (top-level library folders) with track, album and
     size figures. `q` filters by text in the name; with the default sort, names that
-    start with it come first."""
-    params = {"limit": size, "offset": (page - 1) * size}
-    where = "TRUE"
-    if q.strip():
-        params["q"] = f"%{_escape_like(q.strip())}%"
-        params["prefix"] = f"{_escape_like(q.strip())}%"
-        where = "a.folder_artist ILIKE %(q)s"
+    start with it come first. Worked out in memory from artistindex."""
+    text = q.strip().lower()
+    rows = artistindex.matching(text) if text else artistindex.all_artists()
     order = ARTIST_SORTS[sort]
-    if q.strip() and sort == "tracks":
-        order = "(a.folder_artist ILIKE %(prefix)s) DESC, " + order
-    rows = fetch_all(
-        f"""SELECT a.folder_artist AS name, a.tracks, a.albums, a.gb,
-                   count(*) OVER () AS total
-            FROM artists a WHERE {where}
-            ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s""",
-        params,
-    )
-    total = rows[0]["total"] if rows else 0
-    for r in rows:
-        r.pop("total", None)
-    return {"total": total, "page": page, "size": size, "items": rows}
+    if text and sort == "tracks":
+        rows = sorted(rows, key=lambda a: (not a["name"].lower().startswith(text), order(a)))
+    else:
+        rows = sorted(rows, key=order)
+    start = (page - 1) * size
+    items = [{k: a[k] for k in ("name", "tracks", "albums", "gb")} for a in rows[start:start + size]]
+    return {"total": len(rows), "page": page, "size": size, "items": items}
 
 
 @router.get("/api/artist")
@@ -83,16 +75,34 @@ def artist(name: str):
             FROM tracks t
             WHERE t.folder_artist = %(n)s AND t.album_dir NOT IN ('Mix', '')
             GROUP BY t.album_dir
-            ORDER BY max({YEAR}) DESC NULLS LAST, lower(t.album_dir)""",
+            ORDER BY max({YEAR}) DESC NULLS LAST, {by_name('t.album_dir')}""",
         {"n": name},
     )
     singles = fetch_all(
         f"""SELECT {TRACK_COLUMNS} FROM tracks t
             WHERE t.folder_artist = %(n)s AND t.album_dir IN ('Mix', '')
-            ORDER BY t.mtime DESC, lower(t.title)""",
+            ORDER BY t.mtime DESC, {by_name('t.title')}""",
         {"n": name},
     )
     return {"name": name, "stats": stats, "albums": albums, "singles": singles}
+
+
+@router.get("/api/artist/tracks")
+def artist_tracks(name: str):
+    """Every song in the artist's album folders (not their singles), grouped by
+    folder and each folder in disc and track order: {"albums": {dir: [track, ...]}}.
+    One query for "Play all", "Add to playlist" and "Add to iPod" on an artist page,
+    instead of one /api/album call per album."""
+    rows = fetch_all(
+        f"""SELECT {TRACK_COLUMNS}, t.albumartist, t.origalbum, t.origalbumartist, t.album_dir AS _dir
+            FROM tracks t WHERE t.folder_artist = %(a)s AND t.album_dir NOT IN ('Mix', '')
+            ORDER BY t.album_dir, {DISCNO} NULLS FIRST, {TRACKNO} NULLS LAST, t.filename""",
+        {"a": name},
+    )
+    albums: dict[str, list] = {}
+    for row in rows:
+        albums.setdefault(row.pop("_dir"), []).append(row)
+    return {"albums": albums}
 
 
 @router.get("/api/album")

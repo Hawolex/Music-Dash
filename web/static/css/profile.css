@@ -4,7 +4,7 @@
 /* Full-viewport overlay above the shell and player, below toasts. */
 .login {
   position: fixed; inset: 0; z-index: 35;
-  display: grid; place-items: center; align-content: center; gap: var(--s4);
+  display: flex; flex-direction: column; align-items: center; gap: var(--s4);
   padding: var(--s5);
   overflow: auto;
   background:
@@ -12,7 +12,14 @@
     radial-gradient(ellipse 60% 50% at 95% 100%, var(--accent-wash), transparent 70%),
     var(--ground);
 }
+/* Centred by two spacers that shrink to nothing when the screen is too low
+   (a phone on its side): the card then starts at the top and the page scrolls,
+   where plain centring would push the top of the card out of reach. */
+.login::before, .login::after { content: ""; flex: 1 0 0; }
 body.is-locked { overflow: hidden; }
+/* The moving sound wave behind the card (js/loginwave.js). */
+.login-wave { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.login-card, .login-foot { position: relative; z-index: 1; }
 .login-card {
   width: min(100%, 400px);
   display: grid; gap: var(--s5);
@@ -23,7 +30,7 @@ body.is-locked { overflow: hidden; }
   animation: view-in 420ms var(--ease-out) both;
 }
 .login-brand { display: flex; align-items: center; gap: var(--s3); }
-.login-brand .brand-disc { width: 38px; height: 38px; }
+.login-brand .brand-mark img { height: 46px; }
 .login-brand .brand-word { font-size: 2.1rem; }
 .login-sub { margin: calc(-1 * var(--s3)) 0 0; color: var(--text-2); }
 .login-form { display: grid; gap: var(--s4); }
@@ -43,7 +50,8 @@ body.is-locked { overflow: hidden; }
 .login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
 .login-foot { margin: 0; font-size: var(--fs-xs); color: var(--text-3); text-align: center; }
 @media (max-width: 480px) {
-  .login { padding: var(--s4); align-content: start; padding-top: 12vh; }
+  .login { padding: var(--s4); padding-top: 12vh; }
+  .login::before { display: none; }
   .login-card { padding: var(--s5); }
 }
 
@@ -74,9 +82,9 @@ body.is-locked { overflow: hidden; }
 .user-chip-role { font-size: var(--fs-xs); color: var(--accent-ink); text-transform: uppercase; letter-spacing: 0.06em; }
 .user-chip-btn > i { margin-left: auto; color: var(--text-3); font-size: 1rem; }
 /* ---- profile */
-.profile-page { display: grid; gap: var(--s5); }
+.profile-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }   /* minmax: no child may widen the page past the screen */
 .profile-page .page-head { margin-bottom: 0; }
-.profile-body { display: grid; gap: var(--s5); }
+.profile-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 .profile-hero { padding: var(--s6); gap: var(--s5); background: linear-gradient(135deg, var(--raised) 0%, var(--ground-deep) 100%); }
 .profile-hero-row { display: flex; align-items: center; gap: var(--s5); }
 .profile-hero-text { display: grid; gap: var(--s2); min-width: 0; }
@@ -89,6 +97,7 @@ body.is-locked { overflow: hidden; }
   font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); white-space: nowrap;
 }
 .role-badge.is-admin { color: var(--accent-ink); border-color: currentColor; background: var(--accent-wash); }
+.role-badge.is-locked { color: var(--danger); border-color: currentColor; }
 .role-badge.is-sso { color: var(--ok-ink, var(--series-3)); border-color: currentColor; }
 .role-badge + .role-badge { margin-left: 4px; }
 a.ipod-stat { color: inherit; transition: box-shadow var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out); }
@@ -96,9 +105,10 @@ a.ipod-stat:hover { box-shadow: inset 0 0 0 1px var(--line-strong); background: 
 .profile-favs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* Rows shared by the iPod and playlist lists */
-.profile-list { display: grid; gap: 2px; }
+.profile-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+/* The notes after the title (owner, track count) wrap under it on a narrow screen. */
 .profile-row {
-  display: flex; align-items: center; gap: var(--s3);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s3);
   padding: 8px var(--s3); border-radius: 10px;
   color: var(--text);
 }
@@ -140,11 +150,22 @@ a.profile-row:hover { background: var(--raised-2); }
 .profile-note i { font-size: 1rem; }
 
 /* Music apps (Subsonic app password) */
-.app-body { display: grid; gap: var(--s3); max-width: 420px; margin-top: var(--s3); }
+.app-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); max-width: 520px; margin-top: var(--s3); }
 .app-cred { display: flex; align-items: center; gap: var(--s2); }
-.app-cred .input { font-family: var(--mono, ui-monospace, monospace); }
+/* The field takes the row, so a long server address is shown whole. */
+.app-cred .input { flex: 1 1 auto; width: 0; min-width: 0; font-family: var(--mono, ui-monospace, monospace); }
 .app-note { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--fs-sm); }
 .app-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+/* Apps that still use an old app password (profile-apps.js oldApps). */
+.app-old {
+  display: grid; gap: var(--s2); justify-items: start; padding: var(--s3) var(--s4);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: var(--r-sleeve);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.app-old-title { display: flex; align-items: center; gap: var(--s2); margin: 0; font-weight: 600; }
+.app-old-title i { color: var(--accent-ink); font-size: 1.15rem; }
+.app-old-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.app-old > .ipod-muted { margin: 0; }
 
 /* Admin: users */
 .users-table-wrap { overflow-x: auto; margin: 0 calc(-1 * var(--s2)); padding: 0 var(--s2); }
@@ -185,10 +206,110 @@ a.profile-row:hover { background: var(--raised-2); }
   .profile-hero .ipod-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
   .profile-hero .ipod-stat { padding: var(--s2) var(--s3); }
   .profile-hero .ipod-stat-value { font-size: var(--fs-md); }
-  .profile-hero .ipod-stat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Up to two lines: "tracks, albums and artists" reads whole on a phone. */
+  .profile-hero .ipod-stat-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .profile-page .ipod-panel { padding: var(--s4); }
   .profile-favs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
   .profile-favs .ipod-stat { padding: var(--s2) var(--s3); }
   .profile-device > .btn { width: 100%; justify-content: center; }
   .profile-row > .pod-tag { display: none; }
 }
+
+/* ---- setup screen (setup.js): the login card, wider, one step at a time */
+.setup-card { width: min(100%, 540px); }
+.setup-count { margin: calc(-1 * var(--s3)) 0 0; font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; }
+.setup-body { display: grid; gap: var(--s4); }
+.setup-body .login-sub { margin: 0; line-height: 1.5; }
+.setup-hint { display: block; margin: 0; font-size: var(--fs-xs); color: var(--text-3); line-height: 1.45; }
+.setup-hint a { color: var(--accent); }
+.field .setup-hint { margin-top: var(--s1); }
+.setup-timer { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.setup-timer.is-closed { align-items: flex-start; color: var(--danger); line-height: 1.45; }
+.setup-timer code { font-family: var(--font-code); font-size: 0.95em; padding: 1px 5px; border-radius: 5px; background: var(--ground); }
+.setup-switches, .setup-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); }
+.setup-switches li { display: grid; gap: var(--s1); }
+.setup-switches .switch { color: var(--text); font-size: var(--fs-base); }
+.setup-facts { gap: var(--s3); }
+.setup-facts li { display: flex; align-items: flex-start; gap: var(--s2); font-size: var(--fs-sm); color: var(--text); }
+.setup-facts li i { font-size: 1.15rem; flex: none; margin-top: 1px; }
+.setup-facts li.is-on i { color: var(--ok-ink); }
+.setup-facts li.is-off i { color: var(--text-3); }
+.setup-scan { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.setup-scan .ph-spinner { animation: ipod-spin 1.2s linear infinite; }
+.setup-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding-top: var(--s2); }
+.setup-actions .btn { height: 44px; }
+.setup-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s3); }
+.setup-theme {
+  display: grid; gap: var(--s2); justify-items: center; padding: var(--s3);
+  border: 0; border-radius: 14px; background: var(--ground); color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.setup-theme[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }
+.setup-swatch { width: 100%; aspect-ratio: 4 / 3; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); }
+.setup-swatch[data-theme="dark"] { background: linear-gradient(135deg, #1a2327 55%, #f2b544 55% 62%, #212c31 62%); }
+.setup-swatch[data-theme="light"] { background: linear-gradient(135deg, #e3e9e8 55%, #eaa52c 55% 62%, #f2f5f4 62%); }
+.setup-swatch[data-theme="future"] { background: linear-gradient(135deg, #0a0d24 55%, #f9c31f 55% 62%, #131839 62%); }
+@media (max-width: 480px) { .setup-themes { grid-template-columns: 1fr; } .setup-swatch { aspect-ratio: 6 / 1; } }
+@media (prefers-reduced-motion: reduce) { .setup-scan .ph-spinner { animation: none; } }
+
+/* ---- Profile → Server (profile-server.js) */
+.server-body { display: grid; gap: var(--s5); }
+.server-group { margin: 0; padding: 0; border: 0; display: grid; gap: var(--s3); }
+.server-group legend { padding: 0 0 var(--s2); font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; }
+.server-row { display: grid; grid-template-columns: 1fr auto; gap: var(--s4); align-items: center; padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.server-label { display: grid; gap: var(--s1); font-size: var(--fs-sm); color: var(--text); }
+.server-value { display: flex; align-items: center; gap: var(--s2); justify-content: flex-end; }
+.server-number { width: 110px; height: 38px; text-align: right; }
+.server-value .select { height: 38px; }
+.server-locked { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.tour-again { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
+.tour-again p { margin: 0; }
+@media (max-width: 560px) { .server-row { grid-template-columns: 1fr; } .server-value { justify-content: flex-start; } }
+
+/* ---- tour (tour.js): a dimmed page with a hole over one element, and a card beside it */
+.tour { position: fixed; inset: 0; z-index: 38; }
+.tour-spot {
+  position: fixed; border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px rgb(0 0 0 / 0.58);
+  transition: left 260ms var(--ease-out), top 260ms var(--ease-out), width 260ms var(--ease-out), height 260ms var(--ease-out);
+}
+.tour-card {
+  position: fixed; width: min(360px, calc(100vw - 24px));
+  display: grid; gap: var(--s2); padding: var(--s5);
+  border-radius: 16px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line), var(--shadow);
+}
+.tour-count { margin: 0; font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; }
+.tour-title { margin: 0; font-size: var(--fs-lg, 1.15rem); color: var(--text); }
+.tour-text { margin: 0 0 var(--s2); font-size: var(--fs-sm); color: var(--text-2); line-height: 1.5; }
+/* On a narrow card with large text, "Skip the tour" takes a line of its own
+   above Back and Next instead of breaking into three short lines. */
+.tour-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
+.tour-nav { display: flex; gap: var(--s2); margin-left: auto; }
+.tour-skip { border: 0; background: none; padding: 8px 0; font: inherit; font-size: var(--fs-xs); color: var(--text-3); cursor: pointer; text-decoration: underline; white-space: nowrap; }
+@media (max-width: 560px) { .tour-card { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; } }
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
+
+/* "Music Dash v.…" after the Server panel's title: the release this server runs. */
+/* Server settings (js/views/server.js): the switch board on top, one tile per
+   on/off setting; the whole tile is the switch's label. A tile that is on gets the
+   accent edge, so the board reads at a glance. */
+.server-page { display: grid; gap: var(--s5); }
+.server-page .page-title .server-version { margin-left: var(--s3); vertical-align: middle; }
+.switch-board { display: grid; gap: var(--s5); }
+.switch-group { display: grid; gap: var(--s3); }
+.switch-group-title { margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; }
+.switch-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s3); }
+.switch-tile { display: grid; grid-template-columns: auto 1fr auto; gap: var(--s3); align-items: start; padding: var(--s4);
+  border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+  transition: box-shadow var(--t-fast) var(--ease-out), background var(--t-fast) var(--ease-out); }
+.switch-tile:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.switch-tile[data-on="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.switch-tile[aria-disabled="true"] { cursor: default; opacity: 0.75; }
+.switch-tile:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch-tile-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--raised-2); color: var(--text-2); font-size: 1.2rem; }
+.switch-tile[data-on="true"] .switch-tile-icon { color: var(--accent); }
+.switch-tile-text { display: grid; gap: var(--s1); min-width: 0; }
+.switch-tile-name { font-size: var(--fs-sm); font-weight: 600; color: var(--text); }
+.switch-tile-help { font-size: var(--fs-xs); color: var(--text-3); line-height: 1.4; }
+.switch-tile .switch { margin-top: 6px; }
+.server-version { margin-left: auto; font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); font-stretch: 100%; font-variant-numeric: tabular-nums; }

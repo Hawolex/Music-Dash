@@ -7,8 +7,10 @@ import { artistItems, attachMenu, genreItems } from "../contextmenu.js";
 import { emptyLibrary, errorBox, h, mount } from "../dom.js";
 import { ago, bytes, bytesParts, duration, khz, num, plural } from "../format.js";
 import { artistHref, genreHref } from "../player.js";
+import { seedPlays } from "../plays.js";
 import { isActive, route } from "../router.js";
 import { albumTile, artistTracks, genreMix } from "../tiles.js";
+import { trackTable } from "../tracktable.js";
 
 const FORMAT_SLOTS = { mp3: 1, flac: 2, m4a: 3 };
 const pct = (part, whole) => (whole ? (part / whole) * 100 : 0);
@@ -44,7 +46,7 @@ route("stats", async (view, { token }) => {
   try {
     d = await api.get("stats");
   } catch (err) {
-    if (isActive(token)) mount(view, errorBox(err.message, () => location.reload()));
+    if (isActive(token)) mount(view, errorBox(err, () => location.reload()));
     return;
   }
   if (!isActive(token)) return;
@@ -151,10 +153,43 @@ route("stats", async (view, { token }) => {
     }))),
   );
 
+  // ---------------------------------------------------------------- most played (mine)
+  const mostPlayed = h("section.section.stats-most-played", { "aria-busy": "true" },
+    h("h2.section-title", "Most played"),
+    h("p.t-muted.stats-note", "Your songs: what you played here, in music apps and on your iPod."),
+    h("div.skeleton", { style: { height: "240px", borderRadius: "12px" } }));
+
   mount(view, h("article.stats-page",
     h("h1.page-title", "Library stats"),
     hero,
     h("div.stats-grid", formatFigure, bitrateFigure, rateFigure, topTracks, topSize, decadeFigure, genreFigure),
+    mostPlayed,
     recent,
   ));
+  fillMostPlayed(mostPlayed, token);
 });
+
+const MOST_PLAYED = 25;
+
+/** Put my most played songs into the section (after the rest of the page is up). */
+async function fillMostPlayed(section, token) {
+  let rows;
+  try {
+    rows = await api.get("plays/top", { n: MOST_PLAYED });
+  } catch {
+    rows = null;
+  }
+  if (!isActive(token)) return;
+  section.removeAttribute("aria-busy");
+  section.querySelector(".skeleton")?.remove();
+  if (!rows) {
+    section.append(h("p.t-muted", "Could not load your plays."));
+    return;
+  }
+  if (!rows.length) {
+    section.append(h("p.t-muted", "Nothing played yet. Songs count once half of them has been heard."));
+    return;
+  }
+  seedPlays(rows);
+  section.append(trackTable(rows, { columns: ["album", "format", "length"], caption: "Most played" }));
+}

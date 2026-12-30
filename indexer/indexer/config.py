@@ -55,6 +55,9 @@ BATCH_ROWS = 500
 # to the app's own tables only. Without a password the role is left as it is.
 WEB_DB_USER = os.environ.get("WEB_DB_USER", "musicweb_ro")
 WEB_DB_PASSWORD = os.environ.get("WEB_DB_PASSWORD", "")
+# The SQL console's role: the same password, SELECT on the catalogue only
+# (no users, sessions or playlists). Must match CONSOLE_DB_USER in web/app/sqlconsole.py.
+CONSOLE_DB_USER = "musicweb_console"
 
 # Shared SQL files (db/sql in the repo, baked into the image).
 SQL_DIR = Path(os.environ.get("MD_SQL_DIR", Path(__file__).resolve().parent.parent.parent / "db" / "sql"))

@@ -19,12 +19,12 @@ sub-folders belong to their parent) and works out where it belongs:
 
 Units that already sit in their artist's folder are left alone. Moving never
 overwrites. When the target name is taken by a file of exactly the same size
-it is the same file, and the pack copy is deleted (if ALLOW_DELETE is on);
+it is the same file, and the pack copy is deleted (if deleting is switched on);
 a different file with the same name (another edit/version) is moved in as
 "name (2).ext" so both are kept. Folders emptied by a move are
 removed, together with leftover sidecar junk (.nfo, .sfv, .m3u, ...).
 
-Needs the library mounted read-write and ALLOW_SORT=true.
+Needs the library writable and sorting switched on (Server settings).
 """
 import logging
 import os
@@ -34,7 +34,7 @@ from collections import Counter
 from pathlib import Path
 
 from .coverfetch import fetch_split_later
-from .config import ALLOW_DELETE, MIX_DIR, MUSIC_ROOT
+from .config import MIX_DIR, MUSIC_ROOT, allow_delete
 from .db import fetch_all
 from .names import DISC_DIR, is_va, norm
 from .relink import relink
@@ -398,7 +398,7 @@ def apply(items: list[dict]) -> dict:
                 continue
             if dst.exists():
                 if dst.stat().st_size == src.stat().st_size:
-                    if ALLOW_DELETE:  # byte-for-byte the same size: the same file, drop the pack copy
+                    if allow_delete():  # byte-for-byte the same size: the same file, drop the pack copy
                         try:
                             os.remove(src)
                             removed += 1

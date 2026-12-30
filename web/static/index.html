@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="future">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,13 +8,16 @@
   <!-- Installable on phones and tablets ("Add to Home Screen"): a standalone
        window with the app's colours. No service worker: the pages always come
        from the server, and iPod syncing needs a real browser anyway. -->
-  <meta name="theme-color" content="#1a2327">
+  <meta name="theme-color" content="#0a0d24">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Music Dash">
   <link rel="preload" href="/static/vendor/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- The icon fonts: asked for now instead of after the CSS is read and the page drawn. -->
+  <link rel="preload" href="/static/vendor/Phosphor-Light.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/vendor/Phosphor-Fill.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/vendor/phosphor-light.css">
   <link rel="stylesheet" href="/static/vendor/phosphor-fill.css">
   <link rel="stylesheet" href="/static/css/tokens.css">
@@ -29,7 +32,8 @@
   <link rel="stylesheet" href="/static/css/nowplaying.css">
   <link rel="stylesheet" href="/static/css/coverflow.css">
   <link rel="stylesheet" href="/static/css/theme-future.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%231d272b'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f2b544'/%3E%3C/svg%3E">
+  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/img/icon-192.png" type="image/png" sizes="192x192">
   <script type="module" src="/static/js/app.js"></script>
 </head>
 <body>
@@ -42,7 +46,7 @@
          #nav-sheet (js/navsheet.js) with the rest. -->
     <nav class="rail" aria-label="Main">
       <a class="brand" href="#/home" aria-label="Music Dash, home">
-        <span class="brand-disc" aria-hidden="true"></span>
+        <picture class="brand-mark" aria-hidden="true"><source srcset="/static/img/logo-mark-still.svg" media="(prefers-reduced-motion: reduce)"><img src="/static/img/logo-mark.svg" alt="" width="18" height="30"></picture>
         <span class="brand-word">Music Dash</span>
       </a>
 
@@ -56,6 +60,7 @@
             <li class="is-primary"><a href="#/artists" data-nav="artists"><i class="ph-light ph-microphone-stage" aria-hidden="true"></i><span>Artists</span></a></li>
             <li class="is-primary"><a href="#/favorites" data-nav="favorites"><i class="ph-light ph-star" aria-hidden="true"></i><span>Favourites</span></a></li>
             <li><a href="#/playlists" data-nav="playlists"><i class="ph-light ph-playlist" aria-hidden="true"></i><span>Playlists</span></a></li>
+            <li><a href="#/stats" data-nav="stats"><i class="ph-light ph-chart-bar" aria-hidden="true"></i><span>Library stats</span></a></li>
           </ul>
         </div>
         <div class="rail-group" role="group" aria-labelledby="rail-g-devices">
@@ -65,14 +70,15 @@
             <li><a href="#/ipod" data-nav="ipod"><i class="ph-light ph-device-mobile-speaker" aria-hidden="true"></i><span>iPod</span><span class="rail-badge" id="ipod-badge" hidden></span></a></li>
           </ul>
         </div>
-        <div class="rail-group" role="group" aria-labelledby="rail-g-library">
-          <div class="rail-group-label" id="rail-g-library">Library</div>
+        <!-- Looking after the library: admins only, so the whole group is hidden for everybody else. -->
+        <div class="rail-group" role="group" aria-labelledby="rail-g-manage" data-admin-only hidden>
+          <div class="rail-group-label" id="rail-g-manage">Manage</div>
           <ul>
-            <li><a href="#/stats" data-nav="stats"><i class="ph-light ph-chart-bar" aria-hidden="true"></i><span>Library stats</span></a></li>
             <li><a href="#/duplicates" data-nav="duplicates"><i class="ph-light ph-copy" aria-hidden="true"></i><span>Duplicates</span></a></li>
-            <li data-admin-only hidden><a href="#/sort" data-nav="sort"><i class="ph-light ph-folders" aria-hidden="true"></i><span>Sort</span></a></li>
-            <li data-admin-only hidden><a href="#/import" data-nav="import"><i class="ph-light ph-download-simple" aria-hidden="true"></i><span>Import</span></a></li>
-            <li data-admin-only hidden><a href="#/sql" data-nav="sql"><i class="ph-light ph-terminal-window" aria-hidden="true"></i><span>SQL console</span></a></li>
+            <li><a href="#/sort" data-nav="sort"><i class="ph-light ph-folders" aria-hidden="true"></i><span>Sort</span></a></li>
+            <li><a href="#/import" data-nav="import"><i class="ph-light ph-download-simple" aria-hidden="true"></i><span>Import</span></a></li>
+            <li><a href="#/sql" data-nav="sql"><i class="ph-light ph-terminal-window" aria-hidden="true"></i><span>SQL console</span></a></li>
+            <li><a href="#/server" data-nav="server"><i class="ph-light ph-sliders-horizontal" aria-hidden="true"></i><span>Server settings</span></a></li>
           </ul>
         </div>
         <!-- Phones only: the fifth tab. -->
@@ -84,9 +90,10 @@
       <div class="rail-foot">
         <div class="sync-status" id="sync-status" role="status" hidden></div>
         <dl class="rail-figures" id="rail-figures" aria-live="polite"></dl>
+        <p class="rail-version" id="rail-version" hidden></p>
         <div class="rail-account">
           <div class="user-chip" id="user-chip" hidden></div>
-          <button class="theme-toggle icon-btn" type="button" aria-label="Theme" title="Theme: Original (dark or light) or Future" aria-haspopup="menu">
+          <button class="theme-toggle icon-btn" type="button" aria-label="Theme" title="Theme: Future, or Original (dark or light)" aria-haspopup="menu">
             <i class="ph-light ph-circle-half" aria-hidden="true"></i>
           </button>
         </div>
@@ -101,7 +108,7 @@
           <i class="ph-light ph-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="topbar-q" class="topbar-input" placeholder="Search for music, artists or albums" aria-label="Search the library" autocomplete="off">
         </form>
-        <button class="theme-toggle icon-btn" type="button" aria-label="Theme" title="Theme: Original (dark or light) or Future" aria-haspopup="menu">
+        <button class="theme-toggle icon-btn" type="button" aria-label="Theme" title="Theme: Future, or Original (dark or light)" aria-haspopup="menu">
           <i class="ph-light ph-circle-half" aria-hidden="true"></i>
         </button>
         <div class="user-chip topbar-chip" id="user-chip-top" hidden></div>
@@ -123,10 +130,11 @@
         <li><a href="#/playlists" data-nav="playlists"><i class="ph-light ph-playlist" aria-hidden="true"></i><span>Playlists</span></a></li>
         <li><a href="#/ipod" data-nav="ipod"><i class="ph-light ph-device-mobile-speaker" aria-hidden="true"></i><span>iPod</span><span class="rail-badge" id="ipod-badge-sheet" hidden></span></a></li>
         <li><a href="#/stats" data-nav="stats"><i class="ph-light ph-chart-bar" aria-hidden="true"></i><span>Library stats</span></a></li>
-        <li><a href="#/duplicates" data-nav="duplicates"><i class="ph-light ph-copy" aria-hidden="true"></i><span>Duplicates</span></a></li>
+        <li data-admin-only hidden><a href="#/duplicates" data-nav="duplicates"><i class="ph-light ph-copy" aria-hidden="true"></i><span>Duplicates</span></a></li>
         <li data-admin-only hidden><a href="#/sort" data-nav="sort"><i class="ph-light ph-folders" aria-hidden="true"></i><span>Sort</span></a></li>
         <li data-admin-only hidden><a href="#/import" data-nav="import"><i class="ph-light ph-download-simple" aria-hidden="true"></i><span>Import</span></a></li>
         <li data-admin-only hidden><a href="#/sql" data-nav="sql"><i class="ph-light ph-terminal-window" aria-hidden="true"></i><span>SQL console</span></a></li>
+        <li data-admin-only hidden><a href="#/server" data-nav="server"><i class="ph-light ph-sliders-horizontal" aria-hidden="true"></i><span>Server settings</span></a></li>
         <li><button class="theme-toggle" type="button"><i class="ph-light ph-circle-half" aria-hidden="true"></i><span>Theme</span></button></li>
       </ul>
       <!-- The indexer status of the rail foot, which phones do not show. -->
@@ -165,6 +173,8 @@
       <span class="stars now-rating" id="player-rating" role="group" hidden></span>
       <button type="button" class="icon-btn player-star" id="btn-star" aria-label="Add to favourites" hidden><i class="ph-light ph-star" aria-hidden="true"></i></button>
       <button type="button" class="icon-btn" id="btn-pip" aria-label="Pop out the player" title="Pop out: a small always-on-top player window" hidden><i class="ph-light ph-picture-in-picture" aria-hidden="true"></i></button>
+      <button type="button" class="speed-btn num" id="btn-speed" aria-haspopup="menu" aria-label="Podcast speed" title="Podcast speed" hidden>1×</button>
+      <button type="button" class="icon-btn sleep-btn" id="btn-sleep" aria-haspopup="menu" aria-label="Sleep timer" title="Sleep timer"><i class="ph-light ph-moon-stars" aria-hidden="true"></i></button>
       <button type="button" class="icon-btn" id="btn-mute" aria-label="Mute"><i class="ph-light ph-speaker-high" aria-hidden="true"></i></button>
       <input type="range" id="volume" min="0" max="100" value="80" aria-label="Volume" class="range range-volume">
     </div>

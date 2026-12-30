@@ -48,10 +48,22 @@ route("playlist-edit", async (view, { args, token }) => {
       if (err.name === "AbortError" || !isActive(token)) return;
       mount(view, h("section.pl-page", err.status === 404
         ? emptyState("playlist", "Playlist not found", "It may have been deleted.", h("a.btn.btn-ghost.btn-small", { href: "#/playlists" }, "All playlists"))
-        : errorBox(err.message, loadList)));
+        : errorBox(err, loadList)));
       return;
     }
     if (!isActive(token)) return;
+    if (!p.can_edit) {   // someone else's public list: to play, not to change
+      mount(view, h("section.pl-page", emptyState("lock", "This list is to play, not to change",
+        `${p.owner} made "${p.name}" public. Duplicate it to have a list of your own to change.`,
+        h("a.btn.btn-ghost.btn-small", { href: href("playlist", [String(id)]) }, "Open the list"))));
+      return;
+    }
+    if (p.rules) {   // a smart list: its rules choose the songs
+      mount(view, h("section.pl-page", emptyState("sparkle", "This list fills itself",
+        `"${p.name}" is a smart playlist: its rules choose the songs.${p.mine ? " Change the rules on the list instead." : ""}`,
+        h("a.btn.btn-ghost.btn-small", { href: href("playlist", [String(id)]) }, "Open the list"))));
+      return;
+    }
     inList = new Set(p.tracks.map((t) => t.path));
     document.title = `Edit ${p.name} · Music Dash`;
     head.querySelector(".page-title").textContent = p.name;
@@ -309,7 +321,7 @@ route("playlist-edit", async (view, { args, token }) => {
       }, "pl-find");
     } catch (err) {
       if (err.name === "AbortError") return;
-      mount(resultsSlot, errorBox(err.message, () => search(page)));
+      mount(resultsSlot, errorBox(err, () => search(page)));
       return;
     }
     if (!isActive(token)) return;

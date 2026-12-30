@@ -116,9 +116,9 @@ def require_owned(guid: str, user: dict) -> str:
 class DevicePatch(BaseModel):
     """Body of POST /api/ipod/devices/{guid}; every field is optional."""
     name: str | None = Field(default=None, max_length=80)
-    user_id: int | None = None          # null = nobody (only when the field is sent)
+    user_id: int | None = Field(default=None, ge=1, le=2**31 - 1)   # null = nobody (only when the field is sent)
     drive: str | None = Field(default=None, max_length=80)
-    tracks: int | None = Field(default=None, ge=0)
+    tracks: int | None = Field(default=None, ge=0, le=10**6)   # a full 160 GB iPod holds about 40,000
     model_num: str | None = Field(default=None, max_length=40)   # ModelNumStr from Device/SysInfo
     serial: str | None = Field(default=None, max_length=40)      # used for the lookup only, never stored
     usb_product: int | None = Field(default=None, ge=0, le=0xFFFF)   # the iPod's USB product id, read by the browser

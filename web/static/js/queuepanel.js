@@ -7,16 +7,17 @@
 // the same queue everywhere in the app.
 
 import { coverUrl, h, icon, mount, toast } from "./dom.js";
-import { clock, plural } from "./format.js";
+import { clock, fmtSpeed, plural } from "./format.js";
 import { confirmBox } from "./dialog.js";
 import { attachMenu, closeContextMenu, ipodItem, playlistItems } from "./contextmenu.js";
 import { isStarred, setStar } from "./favorites.js";
 import { rateItems } from "./ratings.js";
 import { wireNowPlayingRating } from "./playerstar.js";
 import { openPlaylistMenu } from "./playlists.js";
+import { onSleepChange, openSleepMenu, openSpeedMenu, sleepOn, sleepText } from "./sleeptimer.js";
 import {
   albumHref, artistHref, clearQueue, clearUpcoming, cycleRepeat, moveItem, moveMany, moveToEnd, onChange,
-  onQueueChange, onTime, playAt, progress, queueState, removeAt, removeMany, shuffleUpcoming,
+  onQueueChange, onTime, playAt, podcastSpeed, progress, queueState, removeAt, removeMany, shuffleUpcoming,
 } from "./player.js";
 
 const REPEAT_LABEL = { off: "Repeat off", all: "Repeat all", one: "Repeat one" };
@@ -186,6 +187,12 @@ export function bindQueuePanel(button, countEl) {
       // The whole queue (playing track first) into a playlist: pick one, or type a name for a new one.
       h("button.btn.btn-ghost.btn-small", { type: "button", disabled: !items.length || null, "aria-haspopup": "menu", title: "Put the queue into a playlist (new or existing)",
         onclick: (ev) => openPlaylistMenu(ev.currentTarget, () => items.filter((t) => t.path && !t.url)) }, icon("playlist"), "Save as playlist"),
+      // Sleep timer (and, for a podcast episode, its speed): the player bar's buttons
+      // for these are hidden on phones, so they are here as well.
+      h("button.btn.btn-ghost.btn-small", { type: "button", "aria-haspopup": "menu", "aria-pressed": String(sleepOn()), title: sleepText() || "Stop playing after a while",
+        onclick: (ev) => openSleepMenu(ev.currentTarget, { above: true }) }, icon("moon-stars"), sleepOn() ? sleepText() : "Sleep timer"),
+      now?.episode_id ? h("button.btn.btn-ghost.btn-small", { type: "button", "aria-haspopup": "menu", title: "Podcast speed",
+        onclick: (ev) => openSpeedMenu(ev.currentTarget, { above: true }) }, icon("gauge"), `Speed ${fmtSpeed(podcastSpeed())}`) : null,
     );
   }
 
@@ -309,6 +316,7 @@ export function bindQueuePanel(button, countEl) {
 
   onQueueChange(paint);
   onChange(() => { if (open) paint(); else paintCount(); });
+  onSleepChange(() => { if (open) paint(); });
   onTime((cur, dur) => { if (open) paintTime(cur, dur); });
   paintCount();
 }

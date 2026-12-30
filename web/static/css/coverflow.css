@@ -5,10 +5,24 @@
 
 .cf-page .page-head { text-align: center; justify-items: center; }
 .cf-toolbar { justify-content: center; }
+/* The genre row (js/views/coverflow.js paintGenres): one line of buttons that
+   wraps on a wide screen and scrolls sideways on a phone. */
+.cf-genres { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s1); margin-top: var(--s2); }
+.cf-genres .chip { height: 30px; padding: 0 12px; }
+.cf-genre-more { width: auto; height: 30px; }
+/* The Various Artists switch sits apart from the genres it is not one of. */
+.cf-genres .cf-no-va { margin-left: var(--s2); }
+@media (max-width: 640px) {
+  .cf-genres { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-bottom: var(--s1); scrollbar-width: none; }
+  .cf-genres > * { flex: none; }
+}
 
 .cf-stage {
   position: relative;
-  height: clamp(320px, 58vh, 620px);
+  /* The window's height less the header, buttons, caption and player bar, so the
+     caption stays above the player on a laptop too (the covers follow this height). */
+  height: clamp(240px, calc(100vh - 480px), 620px);
+  height: clamp(240px, calc(100dvh - 480px), 620px);
   perspective: 1500px;
   perspective-origin: 50% 42%;
   overflow: hidden;
@@ -34,6 +48,17 @@
   text-decoration: none;
   -webkit-user-drag: none;   /* the stage drags, not the browser's own link drag */
   user-select: none;
+}
+
+/* The faces' own box, so the bounce below scales them about their middle. */
+.cf-pop { position: absolute; inset: 0; transform-style: preserve-3d; }
+/* The sleeve you stopped on is presented: it comes a little closer and
+   settles back (js/views/coverflow.js presentSoon). */
+.cf-pop.cf-presented { animation: cf-present 460ms cubic-bezier(0.22, 0.61, 0.36, 1); }
+@keyframes cf-present {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.07); }
+  100% { transform: scale(1); }
 }
 
 /* While dragging, sleeves track the finger with no easing, so follow is 1:1. */
@@ -103,4 +128,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .cf-cover { transition: opacity 0.3s ease; }
+  .cf-pop.cf-presented { animation: none; }
 }

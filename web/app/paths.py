@@ -23,15 +23,16 @@ def safe_path(rel: str, *, want_dir: bool = False) -> Path:
     if rel.startswith(("/", "\\")) or os.path.isabs(rel):
         raise HTTPException(400, "Path must be relative to the library")
 
-    candidate = (MUSIC_ROOT / rel).resolve()
     try:
+        candidate = (MUSIC_ROOT / rel).resolve()
         candidate.relative_to(MUSIC_ROOT)
+        found = candidate.is_dir() if want_dir else candidate.is_file()
     except ValueError:
         # Escapes the root via ".." or a symlink: treat as non-existent.
         raise HTTPException(404, "Not found")
-
-    if want_dir and not candidate.is_dir():
+    except OSError:
+        # A name the file system cannot hold (too long, say): nothing is there.
         raise HTTPException(404, "Not found")
-    if not want_dir and not candidate.is_file():
+    if not found:
         raise HTTPException(404, "Not found")
     return candidate

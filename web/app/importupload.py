@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from .auth import require_admin
-from .config import ALLOW_SORT, UPLOADS_ROOT, may_sort, refusal
+from .config import UPLOADS_ROOT, may_sort, refusal
 from .importer import KEEP_SIDECARS
 from .sorter import AUDIO, clean_name
 
@@ -88,7 +88,7 @@ async def upload(request: Request, name: str = Query(min_length=1, max_length=25
     """Receive one file. A .zip is unpacked into a folder of its own; an audio
     file goes into a folder named after it. Returns {folder, files, skipped}."""
     if not uploads_enabled():
-        raise HTTPException(403, refusal("Uploading", "ALLOW_SORT", ALLOW_SORT))
+        raise HTTPException(403, refusal("Uploading", "allow_sort"))
     if request.headers.get("x-md-upload") != "1":
         raise HTTPException(415, "Missing upload header.")
     fname = Path(name).name

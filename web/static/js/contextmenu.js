@@ -11,7 +11,7 @@ import { plural, safeDecode } from "./format.js";
 import { albumRef, isStarred, setStar } from "./favorites.js";
 import { rateItems } from "./ratings.js";
 import { queueForIpod } from "./ipod/button.js";
-import { addTracksTo, createPlaylist, lastUsed, loadPlaylists, newPlaylistForm } from "./playlists.js";
+import { addablePlaylists, addTracksTo, createPlaylist, lastUsed, newPlaylistForm } from "./playlists.js";
 import { albumHref, artistHref, enqueue, genreHref, playNext, playQueue } from "./player.js";
 
 const LONG_PRESS_MS = 500;
@@ -73,10 +73,11 @@ export function openContextMenu(x, y, items, { title = null, doc = document } = 
   const menu = h("div.cmenu", { role: "menu" }, title ? h("div.cmenu-title.ellipsis", title) : null);
   renderItems(menu, items);
   doc.body.append(menu);
-  // No room for a panel beside the menu (phone, narrow window): open them in
-  // place, in a menu that keeps its width when a panel opens.
-  const width = menu.getBoundingClientRect().width;
-  if (win.innerWidth < width + PANEL_WIDTH + 2 * PAD) {
+  // No room for a panel beside the menu (phone, narrow window), or a menu
+  // taller than the window (a phone on its side): open the panels in place, in
+  // a menu that keeps its width when a panel opens and scrolls when too tall.
+  const { width, height } = menu.getBoundingClientRect();
+  if (win.innerWidth < width + PANEL_WIDTH + 2 * PAD || height > win.innerHeight - 2 * PAD) {
     menu.classList.add("is-stacked");
     menu.style.width = `${width}px`;
   }
@@ -302,7 +303,7 @@ export async function playlistItems(getTracks, suggest = "") {
  */
 export function playlistSubmenu(getTracks, suggest = "") {
   return async () => {
-    const lists = await loadPlaylists();
+    const lists = await addablePlaylists();
     const addTo = (p) => addTracksTo(p, getTracks);
     const form = newPlaylistForm(lists, suggest, async (name) => {
       closeContextMenu();

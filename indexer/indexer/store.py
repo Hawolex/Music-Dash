@@ -53,8 +53,9 @@ def apply_schema(conn: psycopg.Connection) -> None:
         conn.execute(schema)
         conn.execute(ipod_models)  # lookup tables with their rows
         if config.WEB_DB_PASSWORD:
-            conn.execute("SELECT set_config('md.web_role', %s, true), set_config('md.web_password', %s, true)",
-                         (config.WEB_DB_USER, config.WEB_DB_PASSWORD))
+            conn.execute("SELECT set_config('md.web_role', %s, true), set_config('md.console_role', %s, true),"
+                         " set_config('md.web_password', %s, true)",
+                         (config.WEB_DB_USER, config.CONSOLE_DB_USER, config.WEB_DB_PASSWORD))
             conn.execute(role_sql)
         else:
             log.warning("WEB_DB_PASSWORD is not set: the web role is left as it is")

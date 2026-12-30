@@ -16,8 +16,8 @@ For a single track (`track`):
      never borrow the art of another song in the same Mix folder)
   5. the placeholder
 
-For an artist (`artist`): the stored artist picture, else the first cover found
-in their album folders, then in their singles.
+For an artist (`artist`): the stored artist picture, else the cover of their
+newest album (by year tag), then of their singles.
 
 Music apps (the Subsonic API, /rest/getCoverArt) ask per song and per album.
 A song gets the single-track cover above. An album gets the folder cover, else
@@ -42,11 +42,12 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from PIL import Image, ImageDraw
 
-from . import albumart, localcover
+from . import albumart, coverfetch, localcover
 from .config import CACHE_DIR, MUSIC_ROOT
 from .db import fetch_all, fetch_one
 from .names import DISC_DIR   # a disc folder's art lives one level up
 from .paths import safe_path
+from .sqlparts import YEAR
 
 router = APIRouter()
 
@@ -54,8 +55,11 @@ FOLDER_IMAGES = ("cover.jpg", "folder.jpg", "cover.jpeg", "folder.jpeg",
                  "cover.png", "folder.png", "front.jpg", "front.png")
 AUDIO_EXT = (".mp3", ".flac", ".m4a")
 SIZES = (64, 160, 320, 640)
-# Revalidate every time: a cover can change ("Find cover"), and a 304 is cheap.
-CACHE_HEADERS = {"Cache-Control": "no-cache"}
+# A real cover: the browser shows the one it has at once and asks again in the
+# background after 5 minutes (stale-while-revalidate), so pages full of covers
+# do not wait for one check per picture. A cover changed with "Find cover" or an
+# upload shows at once anyway: the page then asks with a new URL (coverUrl's `c`).
+CACHE_HEADERS = {"Cache-Control": "private, max-age=300, stale-while-revalidate=604800"}
 
 
 # --------------------------------------------------------------------------- sources
@@ -65,7 +69,9 @@ def folder_image(folder: Path) -> Path | None:
     (case-insensitive), else a front-only sleeve scan. None when there is none or the
     folder cannot be read."""
     try:
-        names = {p.name.lower(): p for p in folder.iterdir() if p.is_file()}
+        # scandir knows each entry's type from the directory listing: no stat per file.
+        with os.scandir(folder) as entries:
+            names = {e.name.lower(): folder / e.name for e in entries if e.is_file()}
     except OSError:
         return None
     for name in FOLDER_IMAGES:
@@ -334,15 +340,26 @@ def album_cover(dir: str, size: int) -> bytes | None:
 
 # --------------------------------------------------------------------------- route
 
+@functools.lru_cache(maxsize=4096)
+def _real_picture(path: str, mtime_ns: int) -> bool:
+    """Whether a stored artist picture is a real one, not a grey stand-in (checked
+    once per file version: the artist grid asks for many at a time)."""
+    return not coverfetch.is_placeholder(Path(path).read_bytes())
+
+
 def artist_cover(folder: Path, size: int, max_folders: int = 6) -> bytes | None:
-    """The artist's picture (artist page "Find cover"), else the first art in their
-    album folders, then in their singles."""
+    """The artist's picture (artist page "Find cover"), else the art of their newest
+    album folder (highest year tag; folders without one after those with one), then
+    of their singles. A stored picture that is only a grey stand-in is ignored."""
     picture = albumart.find_artist(folder.name)
-    if picture:
+    if picture and _real_picture(str(picture), picture.stat().st_mtime_ns):
         return cached(f"art:{picture}:{picture.stat().st_mtime_ns}", size, picture.read_bytes)
+    years = {r["album_dir"]: r["year"] for r in fetch_all(
+        f"SELECT album_dir, max({YEAR}) AS year FROM tracks t WHERE folder_artist = %(a)s GROUP BY album_dir",
+        {"a": folder.name})}
     try:
         subdirs = sorted((p for p in folder.iterdir() if p.is_dir()),
-                         key=lambda p: (p.name == "Mix", p.name.lower()))
+                         key=lambda p: (p.name == "Mix", -(years.get(p.name) or 0), p.name.lower()))
     except OSError:
         return None
     for sub in subdirs[:max_folders]:
@@ -392,8 +409,9 @@ def cover_response(request: Request, *, dir: str | None = None, track: str | Non
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={**CACHE_HEADERS, "ETag": etag})
         return Response(data, media_type="image/jpeg", headers={**CACHE_HEADERS, "ETag": etag})
-    # Not cached by the browser: a real cover may be added later ("Find cover").
-    headers = {"Cache-Control": "no-cache", "X-Cover-Placeholder": "1"}
+    # A real cover may be added later ("Find cover", a picture fetched in the
+    # background): shown from the browser's copy, but asked again after a minute.
+    headers = {"Cache-Control": "private, max-age=60, stale-while-revalidate=604800", "X-Cover-Placeholder": "1"}
     if raster:
         return Response(placeholder_jpeg(label, size), media_type="image/jpeg", headers=headers)
     return Response(placeholder_svg(label), media_type="image/svg+xml", headers=headers)

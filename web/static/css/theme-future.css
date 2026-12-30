@@ -59,12 +59,7 @@
     animation-timeline: scroll(self);
   }
 }
-:root[data-theme="future"] .brand-disc {
-  background:
-    radial-gradient(circle, var(--accent) 0 24%, transparent 26%),
-    #0a0d24;
-  box-shadow: 0 0 0 2px var(--accent), 0 0 18px rgb(249 195 31 / 0.35);
-}
+:root[data-theme="future"] .brand-mark img { filter: drop-shadow(0 0 10px rgb(249 195 31 / 0.3)); }
 :root[data-theme="future"] .brand-word { font-size: 1.3rem; font-weight: 750; letter-spacing: 0; }
 :root[data-theme="future"] .rail-nav a { border-radius: 12px; }
 :root[data-theme="future"] .rail-nav a:hover { background: rgb(150 160 255 / 0.1); }
@@ -189,3 +184,6 @@
 /* The cover in the player bar opens the "Now playing" page. */
 :root[data-theme="future"] .player-cover { cursor: pointer; }
 
+/* Phones: shuffle and repeat leave the player bar (they are on Home's "Now
+   playing" card), so the song's title has room instead of shrinking to "N…". */
+@media (max-width: 600px) { .player #btn-shuffle, .player #btn-repeat { display: none !important; } }

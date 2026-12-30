@@ -4,6 +4,7 @@ import { starButton } from "../favorites.js";
 import { refreshCovers } from "../findcovers.js";
 import { tint } from "../ambient.js";
 import { api } from "../api.js";
+import { isAdmin } from "../auth.js";
 import { askText } from "../dialog.js";
 import { artistItems, attachMenu } from "../contextmenu.js";
 import { cover, coverUrl, emptyState, errorBox, h, icon, mount, skeletonRows, toast } from "../dom.js";
@@ -28,11 +29,19 @@ function shuffle(list) {
 // Album wall order; "added" is the newest file change in the folder (an import).
 const SORTS = [["year", "Year"], ["added", "Recently added"], ["name", "A to Z"]];
 const SORT_KEY = "md.artist.sort";
+const startsWithLetter = (name) => /^\p{L}/u.test(name);
+/**
+ * Two folder names in name order, like the server's lists: names that start with a
+ * letter before names that start with a digit or a sign, then A to Z (case ignored,
+ * "2" before "10").
+ */
+const byName = (a, b) =>
+  Number(startsWithLetter(b)) - Number(startsWithLetter(a)) || a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 const compare = {
-  year: (a, b) => (b.year || 0) - (a.year || 0) || a.dir.localeCompare(b.dir, undefined, { numeric: true }),
+  year: (a, b) => (b.year || 0) - (a.year || 0) || byName(a.dir, b.dir),
   // `added` is an ISO timestamp: string order is time order.
-  added: (a, b) => String(b.added || "").localeCompare(String(a.added || "")) || a.dir.localeCompare(b.dir, undefined, { numeric: true }),
-  name: (a, b) => a.dir.localeCompare(b.dir, undefined, { numeric: true, sensitivity: "base" }),
+  added: (a, b) => String(b.added || "").localeCompare(String(a.added || "")) || byName(a.dir, b.dir),
+  name: (a, b) => byName(a.dir, b.dir),
 };
 
 /**
@@ -130,10 +139,10 @@ function albumWall(name, albums) {
   );
 }
 
-/** All tracks of the artist, albums first in page order, then singles. */
+/** All tracks of the artist, albums first in page order, then singles (one request). */
 async function allTracks(name, data) {
-  const albums = await Promise.all(data.albums.map((a) => api.get("album", { artist: name, dir: a.dir })));
-  return [...albums.flatMap((a) => a.tracks), ...data.singles];
+  const { albums } = await api.get("artist/tracks", { name });
+  return [...data.albums.flatMap((a) => albums[a.dir] || []), ...data.singles];
 }
 
 route("artist", async (view, { args, token }) => {
@@ -148,7 +157,7 @@ route("artist", async (view, { args, token }) => {
     mount(view, err.status === 404
       ? emptyState("microphone-stage", "Artist not found", `There is no folder called "${name}" in the library. It may have been renamed by the organiser.`,
           h("a.btn.btn-ghost.btn-small", { href: "#/artists" }, "Browse artists"))
-      : errorBox(err.message, () => location.reload()));
+      : errorBox(err, () => location.reload()));
     return;
   }
   if (!isActive(token)) return;
@@ -190,8 +199,8 @@ route("artist", async (view, { args, token }) => {
         starButton("artist", name, { label: true, name }),
         addToIpodButton(() => allTracks(name, data)),
         addToPlaylistButton(() => allTracks(name, data), { suggest: name }),
-        // The artist's picture by name, plus each single's own cover.
-        h("button.btn.btn-ghost", {
+        // The artist's picture by name, plus each single's own cover (saving it is for admins).
+        isAdmin() && h("button.btn.btn-ghost", {
           type: "button", title: "Look up the artist's picture (Deezer) and covers for the singles",
           onclick: async (ev) => {
             const btn = ev.currentTarget;

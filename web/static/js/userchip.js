@@ -1,7 +1,7 @@
 // The account row: avatar, name and an "admin" tag.
 //
 // Two places mount it (app.js): the rail foot on desktop, where clicking opens
-// a small menu with "Your profile" and "Log out"; and the phones' More sheet
+// a small menu with "Your profile", "Keyboard shortcuts" and "Log out"; and the phones' More sheet
 // (`variant: "sheet"`), where the row is a link to the profile page with a
 // separate log-out button, because a pop-up menu inside a bottom sheet would
 // fall off the screen.
@@ -10,15 +10,18 @@ import { avatar } from "./avatar.js";
 import { currentUser, logout, onUserChange } from "./auth.js";
 import { h, icon, mount } from "./dom.js";
 import { pickMenu } from "./ipod/pickmenu.js";
+import { showShortcuts } from "./shortcuts.js";
 
 /** Open the small menu above the rail chip and act on the choice: go to the
- *  profile page, or log out. */
+ *  profile page, list the keyboard shortcuts, or log out. */
 async function openMenu(btn, u) {
   const picked = await pickMenu(btn, [
     { value: "profile", label: "Your profile", icon: "user-circle" },
+    { value: "keys", label: "Keyboard shortcuts", icon: "keyboard" },
     { value: "logout", label: "Log out", icon: "sign-out" },
   ], { title: u.name, above: !btn.closest(".topbar") });   // the rail's chip sits at the bottom, the top bar's at the top
   if (picked === "profile") location.hash = "#/profile";
+  else if (picked === "keys") showShortcuts();
   else if (picked === "logout") logout();
 }
 

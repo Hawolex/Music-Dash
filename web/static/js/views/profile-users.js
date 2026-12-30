@@ -7,7 +7,7 @@ import { api } from "../api.js";
 import { avatar } from "../avatar.js";
 import { attachMenu } from "../contextmenu.js";
 import { askText, confirmBox } from "../dialog.js";
-import { h, icon, mount, skeletonRows, toast } from "../dom.js";
+import { h, icon, mount, skeletonRows, toast, withReveal } from "../dom.js";
 import { ago, num } from "../format.js";
 
 const shortDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -55,18 +55,21 @@ export function usersSection(me) {
       h("td", h("span.users-name", avatar(u.name, "sm"),
         h("span.users-name-text", h("span", u.name, self ? h("span.ipod-muted", " (you)") : null), u.email ? h("span.users-email", u.email) : null))),
       h("td", h(`span.role-badge${u.is_admin ? ".is-admin" : ""}`, u.is_admin ? "Admin" : "Member"),
-        u.sso ? h("span.role-badge.is-sso", { title: `Has logged in with ${ssoName()}` }, icon("key")) : null),
+        u.sso ? h("span.role-badge.is-sso", { title: `Has logged in with ${ssoName()}` }, icon("key")) : null,
+        u.locked ? h("span.role-badge.is-locked", { title: "Too many wrong passwords in the last 10 minutes (the web or a music app). Unlock lets them in now." }, icon("lock"), "Locked out") : null),
       h("td.num", onDate(u.created_at)),
       h("td", u.last_login ? ago(u.last_login) : h("span.ipod-muted", "never")),
       h("td.r.num", num(u.devices || 0)),
       h("td.r.num", num(u.playlists || 0)),
       h("td.r.num", num(u.favorites || 0)),
       h("td", h("div.users-actions",
+        u.locked ? act("Unlock", "lock-open", () => unlock(u)) : null,
         act("Reset password", "key", () => resetPassword(u)),
         act(u.is_admin ? "Remove admin" : "Make admin", u.is_admin ? "shield-slash" : "shield-check", () => toggleAdmin(u), { disabled: self }),
         act("Delete user", "trash", () => remove(u), { danger: true, disabled: self }))));
     // Right-click (long-press on touch): the same actions as the row's buttons.
     return attachMenu(tr, () => [
+      u.locked ? { label: "Unlock", icon: "lock-open", note: "too many wrong passwords", onclick: () => unlock(u) } : null,
       { label: "Reset password", icon: "key", onclick: () => resetPassword(u) },
       { label: u.is_admin ? "Remove admin" : "Make admin", icon: u.is_admin ? "shield-slash" : "shield-check", disabled: self || null, onclick: () => toggleAdmin(u) },
       { sep: true },
@@ -74,11 +77,22 @@ export function usersSection(me) {
     ], { title: u.name });
   }
 
-  /** Ask for a new password for the user (at least 6 characters) and save it. */
+  /** Let a locked-out user in again now (their wrong passwords are forgotten), then reload the table. */
+  async function unlock(u) {
+    try {
+      await api.post(`users/${u.id}/unlock`, {});
+      toast(`${u.name} can log in again`);
+      load();
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  /** Ask for a new password for the user (at least 10 characters) and save it. */
   async function resetPassword(u) {
-    const pw = await askText({ title: `New password for ${u.name}`, text: "At least 6 characters.", type: "password", okLabel: "Change password" });
+    const pw = await askText({ title: `New password for ${u.name}`, text: "At least 10 characters.", type: "password", okLabel: "Change password" });
     if (pw === null) return;
-    if (pw.length < 6) return toast("The password needs at least 6 characters.");
+    if (pw.length < 10) return toast("The password needs at least 10 characters.");
     try {
       await api.patch(`users/${u.id}`, { password: pw });
       toast(`Password for ${u.name} changed`);
@@ -104,7 +118,7 @@ export function usersSection(me) {
 
   /** After a confirm, delete the user on the server, then reload the table. */
   async function remove(u) {
-    if (!await confirmBox({ title: `Delete the user ${u.name}?`, text: "Their playlists and favourites go with them; iPods stay and become nobody's.",
+    if (!await confirmBox({ title: `Delete the user ${u.name}?`, text: "Their playlists and favourites go with them, also for the people they shared a playlist with; iPods stay and become nobody's.",
       okLabel: "Delete user", danger: true })) return;
     try {
       await api.del(`users/${u.id}`);
@@ -128,13 +142,13 @@ function addUserForm(after) {
   const submit = h("button.btn.btn-primary.btn-small", { type: "submit" }, icon("user-plus"), "Add user");
 
   /** Create the user from the form. A name is required; the password may be left
-   *  empty (the user then logs in with single sign-on) but needs 6 characters when
+   *  empty (the user then logs in with single sign-on) but needs 10 characters when
    *  given. On success the form is cleared and `after()` is called. */
   async function onSubmit(ev) {
     ev.preventDefault();
     const n = name.value.trim();
     if (!n) return toast("Give the user a name.");
-    if (password.value && password.value.length < 6) return toast("The password needs at least 6 characters.");
+    if (password.value && password.value.length < 10) return toast("The password needs at least 10 characters.");
     submit.disabled = true;
     try {
       const body = { name: n, is_admin: admin.checked };
@@ -154,7 +168,7 @@ function addUserForm(after) {
 
   return h("form.add-user", { onsubmit: onSubmit, novalidate: true },
     h("label.field", h("span", "Name"), name),
-    h("label.field", h("span", "Password"), password),
+    h("label.field", h("span", "Password"), withReveal(password)),
     h("label.field", h("span", "Email"), email),
     h("label.switch", admin, h("span.switch-track"), h("span.switch-label", "Admin")),
     h("div", submit));

@@ -17,14 +17,22 @@ CACHE_DIR = Path(os.environ.get("CACHE_DIR", "/cache"))
 # Static frontend files baked into the image.
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
-# Allow the Duplicates page to delete extra copies from disk. Needs the music
-# folder mounted read-write into the web container (WEB_MUSIC_MODE=rw).
-ALLOW_DELETE = os.environ.get("ALLOW_DELETE", "false").strip().lower() in ("1", "true", "yes", "on")
+# Deleting duplicates and sorting/importing are switched on by an admin under
+# Server settings (settings allow_delete and allow_sort; ALLOW_DELETE and
+# ALLOW_SORT in .env still win). They also need the music folder writable, which
+# it is by default (WEB_MUSIC_MODE=rw); WEB_MUSIC_MODE=ro locks it.
 
-# Allow the Sort page to move albums out of download packs into <Artist>/<Album>/.
-# Also needs WEB_MUSIC_MODE=rw.
-ALLOW_SORT = os.environ.get("ALLOW_SORT", "false").strip().lower() in ("1", "true", "yes", "on")
 
+def allow_delete() -> bool:
+    """The admin has switched on deleting duplicates (setting allow_delete)."""
+    from . import settings   # here, not at the top: settings needs db, which is not ready at import
+    return bool(settings.get("allow_delete"))
+
+
+def allow_sort() -> bool:
+    """The admin has switched on sorting and importing (setting allow_sort)."""
+    from . import settings
+    return bool(settings.get("allow_sort"))
 
 
 def library_writable() -> bool:
@@ -38,34 +46,35 @@ def library_writable() -> bool:
 
 
 def may_delete() -> bool:
-    """Deleting duplicates is switched on (ALLOW_DELETE) and the music folder is writable."""
-    return ALLOW_DELETE and library_writable()
+    """Deleting duplicates is switched on and the music folder is writable."""
+    return allow_delete() and library_writable()
 
 
 def may_sort() -> bool:
-    """Sorting, importing and uploads are switched on (ALLOW_SORT) and the music folder is writable."""
-    return ALLOW_SORT and library_writable()
+    """Sorting, importing and uploads are switched on and the music folder is writable."""
+    return allow_sort() and library_writable()
 
 
-def refusal(what: str, setting: str, on: bool) -> str:
+def refusal(what: str, key: str) -> str:
     """The message for a refused change of the library.
 
-    `what` is the action ("Sorting"), `setting` the switch that allows it and
-    `on` whether that switch is set. Off: say which setting to set. On: the
-    music folder itself is read-only, so say how to mount it read-write.
+    `what` is the action ("Sorting"), `key` the setting that allows it
+    (allow_delete or allow_sort). Off: say where to switch it on. On: the music
+    folder itself is read-only, so say how to make it writable.
     """
-    if not on:
-        return f"{what} is turned off on this server (set {setting}=true)."
-    return (f"{what} is not possible: the music folder is mounted read-only, or the app's user may not write to it. "
-            "Set WEB_MUSIC_MODE=rw in .env (and a PUID/PGID that may write there), then run docker compose up -d.")
+    from . import settings
+    if not settings.get(key):
+        if settings.locked(key):
+            return f"{what} is switched off in the .env file ({settings.DEFS[key].env})."
+        return f"{what} is switched off. An admin can switch it on in Server settings."
+    return (f"{what} is not possible: the music folder is read-only (WEB_MUSIC_MODE=ro in .env), or the app's user "
+            "may not write to it (PUID/PGID in .env).")
 
 
 # Album folder name the organiser uses for loose singles.
 MIX_DIR = "Mix"
 
-# SQL console limits.
-SQL_TIMEOUT_MS = int(os.environ.get("SQL_TIMEOUT_MS", "5000"))
-SQL_MAX_ROWS = int(os.environ.get("SQL_MAX_ROWS", "1000"))
+# SQL console limits: settings sql_timeout_ms and sql_max_rows (web/app/settings.py).
 
 # Import sources (folders outside the library), mounted by compose.yml:
 # downloads are linked (or copied) so torrents keep seeding; rips are moved.
@@ -89,9 +98,9 @@ OIDC_PROVIDER = (os.environ.get("MD_OIDC_NAME", "").strip()
                  or urllib.parse.urlsplit(OIDC_ISSUER).hostname or "single sign-on")
 OIDC_NAME = f"Log in with {OIDC_PROVIDER}"
 
-# Secret that encrypts the generated app passwords for music apps (Substreamer
-# and other Subsonic/OpenSubsonic clients; see web/app/subsonic/). Any string:
-# a Fernet key is derived from it. When it is empty, generating an app password
-# is turned off (name + the normal password still works in those apps). Keep it
-# stable, or every stored app password stops decrypting; keep it secret.
+# Optional secret that encrypts the generated app passwords for music apps
+# (Substreamer and other Subsonic/OpenSubsonic clients; see web/app/subsonic/).
+# Any string. When it is empty, the key is derived from the database password
+# instead (subsonic/crypto.py). Keep it stable, or every stored app password
+# stops decrypting; keep it secret.
 SECRET_KEY = os.environ.get("MD_SECRET_KEY", "").strip()

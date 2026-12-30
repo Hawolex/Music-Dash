@@ -95,11 +95,14 @@ route("now", (view, { token }) => {
     const toAlbum = t.href || (t.album_dir && t.album_dir !== "Mix" && t.folder_artist ? albumHref(t) : null);
     mount(main,
       h("div.now-cover", t.cover ? h("img", { src: t.cover, alt: "" }) : cover({ track: t.path }, { size: 640, eager: true, alt: "" })),
-      h("p.now-state", isPlaying() ? "Now playing" : "Paused"),
-      h("h1.now-title", t.title || t.filename),
-      t.album && toAlbum ? h("a.now-album", { href: toAlbum }, t.album) : t.album ? h("p.now-album", t.album) : null,
-      toArtist ? h("a.now-artist", { href: toArtist }, t.artist || t.folder_artist) : h("p.now-artist", t.artist || ""),
-      h("p.now-tags", h("span.quality-tag", t.label || qualityShort(t)), t.year ? h("span.quality-tag", String(t.year)) : null));
+      // One box for the words: beside the cover on a phone on its side, else
+      // laid out as if it were not there (display: contents).
+      h("div.now-text",
+        h("p.now-state", isPlaying() ? "Now playing" : "Paused"),
+        h("h1.now-title", t.title || t.filename),
+        t.album && toAlbum ? h("a.now-album", { href: toAlbum }, t.album) : t.album ? h("p.now-album", t.album) : null,
+        toArtist ? h("a.now-artist", { href: toArtist }, t.artist || t.folder_artist) : h("p.now-artist", t.artist || ""),
+        h("p.now-tags", h("span.quality-tag", t.label || qualityShort(t)), t.year ? h("span.quality-tag", String(t.year)) : null)));
   }
 
   /** "Up next": the playing song and the ones after it; a click jumps there. */

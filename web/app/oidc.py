@@ -142,7 +142,9 @@ def match_user(users: list[dict], claims: dict) -> dict | None:
     has_password. Case is ignored for e-mail and name. A user already tied to
     another sub is never matched by e-mail or name. The two fallbacks exist to
     link an account the first time, and are kept narrow:
-    - e-mail counts only when the provider does not say it is unverified;
+    - e-mail counts when the provider says it is verified; when it says nothing,
+      only for an account that is not an admin (an unverified address must not
+      take over an admin); never when it says unverified;
     - the user name never links an admin or an account that has a password
       (somebody who can pick their own name at the provider must not be able
       to take over "admin").
@@ -154,8 +156,11 @@ def match_user(users: list[dict], claims: dict) -> dict | None:
         if sub and u.get("oidc_sub") == sub:
             return u
     free = [u for u in users if not u.get("oidc_sub")]
-    if email and claims.get("email_verified") is not False:
+    verified = claims.get("email_verified")
+    if email and verified is not False:
         for u in free:
+            if u.get("is_admin") and verified is not True:
+                continue
             if (u.get("email") or "").strip().lower() == email:
                 return u
     if username:

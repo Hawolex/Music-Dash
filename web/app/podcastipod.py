@@ -15,9 +15,11 @@ a minute of the end, or marked played in Music Dash) go.
 
 Several iPods: a podcast can have its own rule per iPod (podcast_devices: off
 for that iPod, or its own number of episodes), and what each iPod held at its
-last sync is kept per iPod (episode_devices). The listening state itself is one
-per episode, shared: an episode listened to on one iPod is pushed onto the
-other at its next sync, and one finished anywhere leaves every iPod.
+last sync is kept per iPod (episode_devices). The listening state is per user
+(episode_states): a sync reads and writes the state of the iPod's owner (or of
+whoever syncs an iPod nobody owns: `listener`). Between one person's iPods it
+is shared: an episode listened to on one is pushed onto the other at its next
+sync, and one finished anywhere leaves all of them.
 """
 from __future__ import annotations
 
@@ -40,13 +42,23 @@ def finished(play_count: int, bookmark_ms: int, length_ms: int) -> bool:
 
 # --------------------------------------------------------------------------- matching
 
-def _rows_for(tracks: list[dict]) -> list[dict]:
-    """The episode rows (podcasts.RANKED: episode and podcast fields, rank, kept)
-    these iPod tracks could be: those with the same enclosure URL, and every
-    episode of a feed one of the tracks names."""
+def listener(guid: str | None, user: dict) -> int:
+    """Whose podcasts and listening state an iPod sync uses: the iPod's owner when
+    it has one, else the user who syncs it."""
+    if guid:
+        row = fetch_one("SELECT user_id FROM ipod_devices WHERE guid = %(g)s", {"g": guid})
+        if row and row["user_id"]:
+            return row["user_id"]
+    return user["id"]
+
+
+def _rows_for(tracks: list[dict], uid: int) -> list[dict]:
+    """User `uid`'s episode rows (podcasts.RANKED: episode and podcast fields, rank,
+    kept) these iPod tracks could be: those with the same enclosure URL, and every
+    episode of a feed one of the tracks names, among the podcasts they follow."""
     urls = [t.get("podcast_url") for t in tracks if t.get("podcast_url")]
     feeds = [t.get("podcast_rss") for t in tracks if t.get("podcast_rss")]
-    return fetch_all(f"SELECT * FROM ({podcasts.RANKED}) x WHERE url = ANY(%(u)s) OR feed_url = ANY(%(f)s)",
+    return fetch_all(f"SELECT * FROM ({podcasts.ranked(uid)}) x WHERE url = ANY(%(u)s) OR feed_url = ANY(%(f)s)",
                      {"u": urls, "f": feeds})
 
 
@@ -66,12 +78,13 @@ def match(tracks: list[dict], rows: list[dict]) -> dict[int, dict]:
     return out
 
 
-def annotate(tracks: list[dict]) -> None:
-    """Set `episode_id` on the podcast tracks of /api/ipod/read (in place)."""
+def annotate(tracks: list[dict], uid: int) -> None:
+    """Set `episode_id` on the podcast tracks of /api/ipod/read (in place), for the
+    podcasts user `uid` follows."""
     pods = [t for t in tracks if t.get("kind") == "podcast"]
     if not pods:
         return
-    found = match(pods, _rows_for(pods))
+    found = match(pods, _rows_for(pods, uid))
     for t in pods:
         row = found.get(t["id"])
         t["episode_id"] = row["id"] if row else None
@@ -135,10 +148,14 @@ def store_report(guid: str, state: dict[int, dict]) -> None:
                   {"g": guid, "ids": list(state)})
 
 
-def _off_every_ipod() -> None:
-    """Episodes flagged as on an iPod that no iPod holds anymore are flagged off."""
-    execute_write("""UPDATE episodes e SET on_ipod = false, state_at = now()
-                     WHERE e.on_ipod AND NOT EXISTS (SELECT 1 FROM episode_devices d WHERE d.episode_id = e.id)""")
+def _off_every_ipod(uid: int) -> None:
+    """User `uid`'s episodes flagged as on an iPod that none of their iPods (nor an
+    iPod nobody owns) holds anymore are flagged off."""
+    execute_write("""UPDATE episode_states st SET on_ipod = false, state_at = now()
+                     WHERE st.user_id = %(u)s AND st.on_ipod AND NOT EXISTS (
+                         SELECT 1 FROM episode_devices d JOIN ipod_devices i ON i.guid = d.guid
+                         WHERE d.episode_id = st.episode_id AND (i.user_id = %(u)s OR i.user_id IS NULL))""",
+                  {"u": uid})
 
 
 def confirm_pushed(guid: str | None, states: list[tuple[str, int, bool]]) -> None:
@@ -218,33 +235,38 @@ def decide(tracks: list[dict], matched: dict[int, dict], candidates: list[dict],
     return {"state": state, "add": add, "remove": remove, "push": push}
 
 
-def plan(tracks: list[dict], guid: str | None = None) -> dict:
-    """Store the iPod's state per episode and return what to add and remove.
+def plan(tracks: list[dict], uid: int, guid: str | None = None) -> dict:
+    """Store the iPod's state per episode for user `uid` (listener) and return what
+    to add and remove.
 
     `guid` is the iPod's GUID when it is known and registered: its own podcast
     rules apply then (device_rules), and what it holds is kept per iPod. Without
-    it every podcast's own window applies and only the shared flags are kept.
+    it every podcast's own window applies and only the user's flags are kept.
     """
     guid = known_device(guid)
     rules = device_rules(guid)
-    rows = for_device(_rows_for(tracks), rules)
+    rows = for_device(_rows_for(tracks, uid), rules)
     matched = match(tracks, rows)
     result = decide(tracks, matched, [], last_report(guid))
     for eid, s in result["state"].items():
-        execute_write("""UPDATE episodes SET position_ms = %(pos)s, played = %(played)s, play_count = %(pc)s,
-                                on_ipod = true, ipod_dbid = %(dbid)s, state_at = now() WHERE id = %(id)s""",
-                      {"id": eid, "pos": s["position_ms"], "played": s["played"], "pc": s["play_count"],
+        execute_write("""INSERT INTO episode_states (user_id, episode_id, position_ms, played, play_count, on_ipod, ipod_dbid, state_at)
+                         VALUES (%(u)s, %(id)s, %(pos)s, %(played)s, %(pc)s, true, %(dbid)s, now())
+                         ON CONFLICT (user_id, episode_id) DO UPDATE SET
+                           position_ms = excluded.position_ms, played = excluded.played, play_count = excluded.play_count,
+                           on_ipod = true, ipod_dbid = excluded.ipod_dbid, state_at = now()""",
+                      {"u": uid, "id": eid, "pos": s["position_ms"], "played": s["played"], "pc": s["play_count"],
                        "dbid": s["ipod_dbid"]})
     # Episodes that were on the iPod but are not anymore.
     if guid:
         store_report(guid, result["state"])
-        _off_every_ipod()
+        _off_every_ipod(uid)
     else:
-        execute_write("UPDATE episodes SET on_ipod = false, state_at = now() WHERE on_ipod AND NOT (id = ANY(%(ids)s))",
-                      {"ids": list(result["state"])})
+        execute_write("""UPDATE episode_states SET on_ipod = false, state_at = now()
+                         WHERE user_id = %(u)s AND on_ipod AND NOT (episode_id = ANY(%(ids)s))""",
+                      {"u": uid, "ids": list(result["state"])})
     # The window is read after the states are stored: an episode just finished has
     # left it, and the next unplayed one (when downloaded) comes in now.
-    ranked = fetch_all(f"SELECT * FROM ({podcasts.RANKED}) x WHERE auto_sync AND rank IS NOT NULL AND file IS NOT NULL ORDER BY rank")
+    ranked = fetch_all(f"SELECT * FROM ({podcasts.ranked(uid)}) x WHERE auto_sync AND rank IS NOT NULL AND file IS NOT NULL ORDER BY rank")
     candidates = [r for r in for_device(ranked, rules) if r["kept"]]
     on_ipod = set(result["state"])
     result["add"] = [r["id"] for r in candidates if not r.get("played") and r["id"] not in on_ipod]
@@ -263,9 +285,10 @@ def ipod_ext(row: dict) -> str:
     return ext if ext in IPOD_EXTS else "mp3"
 
 
-def episode_rows(ids: list[int]) -> dict[int, dict]:
-    """Episode id -> its podcasts.RANKED row (episode and podcast fields); unknown ids are absent."""
-    rows = fetch_all(f"SELECT * FROM ({podcasts.RANKED}) x WHERE id = ANY(%(ids)s)", {"ids": ids})
+def episode_rows(ids: list[int], uid: int) -> dict[int, dict]:
+    """Episode id -> user `uid`'s podcasts.RANKED row (episode and podcast fields,
+    their state); ids that are unknown or of a podcast they do not follow are absent."""
+    rows = fetch_all(f"SELECT * FROM ({podcasts.ranked(uid)}) x WHERE id = ANY(%(ids)s)", {"ids": ids})
     return {r["id"]: r for r in rows}
 
 
@@ -298,33 +321,38 @@ def new_track(row: dict, ipod_path: str, size: int) -> NewTrack:
         bookmark_ms=0 if row.get("played") else int(row.get("position_ms") or 0))
 
 
-def mark_removed(dbids: list[str], guid: str | None = None) -> None:
+def mark_removed(dbids: list[str], uid: int, guid: str | None = None) -> None:
     """Episodes whose iPod track a write just removed are off that iPod now
-    (`guid`, when it is a known one), and flagged off when no iPod holds them."""
+    (`guid`, when it is a known one), and flagged off for user `uid` when none of
+    their iPods holds them."""
     if not dbids:
         return
     guid = known_device(guid)
     if not guid:
-        execute_write("UPDATE episodes SET on_ipod = false, state_at = now() WHERE ipod_dbid = ANY(%(d)s)", {"d": dbids})
+        execute_write("""UPDATE episode_states SET on_ipod = false, state_at = now()
+                         WHERE user_id = %(u)s AND ipod_dbid = ANY(%(d)s)""", {"u": uid, "d": dbids})
         return
     execute_write("DELETE FROM episode_devices WHERE guid = %(g)s AND ipod_dbid = ANY(%(d)s)", {"g": guid, "d": dbids})
-    _off_every_ipod()
+    _off_every_ipod(uid)
 
 
-def mark_added(pairs: list[tuple[int, str]], guid: str | None = None) -> None:
+def mark_added(pairs: list[tuple[int, str]], uid: int, guid: str | None = None) -> None:
     """Remember which episodes went onto the iPod (episode id, dbid); the next
     read confirms it. For a known iPod (`guid`) also what it holds of each: the
     position the new track was given (new_track), so a later sync can tell
     whether the episode was listened to on this iPod or elsewhere."""
     guid = known_device(guid)
     for eid, dbid in pairs:
-        execute_write("UPDATE episodes SET on_ipod = true, ipod_dbid = %(d)s, state_at = now() WHERE id = %(id)s",
-                      {"id": eid, "d": dbid})
+        execute_write("""INSERT INTO episode_states (user_id, episode_id, on_ipod, ipod_dbid, state_at)
+                         VALUES (%(u)s, %(id)s, true, %(d)s, now())
+                         ON CONFLICT (user_id, episode_id) DO UPDATE
+                         SET on_ipod = true, ipod_dbid = excluded.ipod_dbid, state_at = now()""",
+                      {"u": uid, "id": eid, "d": dbid})
         if guid:
             execute_write("""INSERT INTO episode_devices (episode_id, guid, position_ms, played, ipod_dbid)
-                             SELECT id, %(g)s, CASE WHEN played THEN 0 ELSE position_ms END, false, %(d)s
-                             FROM episodes WHERE id = %(id)s
+                             SELECT episode_id, %(g)s, CASE WHEN played THEN 0 ELSE position_ms END, false, %(d)s
+                             FROM episode_states WHERE user_id = %(u)s AND episode_id = %(id)s
                              ON CONFLICT (episode_id, guid) DO UPDATE
                              SET position_ms = excluded.position_ms, played = false,
                                  ipod_dbid = excluded.ipod_dbid, seen_at = now()""",
-                          {"id": eid, "g": guid, "d": dbid})
+                          {"id": eid, "u": uid, "g": guid, "d": dbid})

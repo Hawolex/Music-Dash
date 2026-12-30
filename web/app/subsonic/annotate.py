@@ -6,7 +6,7 @@ does. setRating rates a song 1-5 (0 clears).
 
 scrobble with submission=true (the default) means "played to the end": a song
 gets a row in `plays` (for Most played, Recently played and top songs), a
-podcast episode is marked played (shared with the site and the iPod).
+podcast episode is marked played for that user (as on the site and their iPod).
 submission=false means "playing now": one row per user in `now_playing`, shown
 by getNowPlaying for NOW_PLAYING_SECONDS (in the database, so every web worker
 sees it).
@@ -112,7 +112,7 @@ def scrobble(params, user) -> dict:
         if ids.kind_of(token) == ids.EPISODE:
             number = ids.number(ids.EPISODE, token)
             if number is not None:
-                mark_played(number)
+                mark_played(user["id"], number)
             continue
         path = ids.song_path(token)
         if not path or not fetch_one("SELECT 1 FROM tracks WHERE path = %(p)s", {"p": path}):

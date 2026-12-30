@@ -16,7 +16,7 @@ from .auth import require_user
 from .db import execute_write, fetch_all, fetch_one
 from .dupes import QUALITY
 from .guards import json_only
-from .sqlparts import TRACK_COLUMNS, YEAR
+from .sqlparts import TRACK_COLUMNS, YEAR, by_name
 
 router = APIRouter()
 
@@ -35,6 +35,20 @@ RESOLVED_TRACKS = f"""
 
 # My starred refs of one kind, as a sub-select.
 MINE = "SELECT ref FROM favorites WHERE user_id = %(uid)s AND kind = "
+
+# A starred album's tracks: its ref "artist folder/album folder" split in two, so
+# the lookup uses the (folder_artist, album_dir) index instead of reading every
+# track. Neither folder name can hold a "/", so the first one splits the ref.
+ALBUM_TRACKS = ("strpos(f.ref, '/') > 0 AND t.folder_artist = split_part(f.ref, '/', 1) "
+                "AND t.album_dir = substr(f.ref, strpos(f.ref, '/') + 1)")
+
+# The paths of every starred track (current file), and every track of a starred album or artist.
+ALL_STARRED_PATHS = f"""
+    SELECT path FROM ({RESOLVED_TRACKS}) x
+    UNION SELECT t.path FROM favorites f JOIN tracks t ON {ALBUM_TRACKS}
+          WHERE f.user_id = %(uid)s AND f.kind = 'album'
+    UNION SELECT t.path FROM favorites f JOIN tracks t ON t.folder_artist = f.ref
+          WHERE f.user_id = %(uid)s AND f.kind = 'artist'"""
 
 
 class Star(BaseModel):
@@ -123,7 +137,7 @@ def _album_rows(uid: int):
                   max({YEAR}) AS year,
                   count(t.path) AS tracks, sum(t.size_bytes) AS bytes, sum(t.length_s) AS seconds
            FROM favorites f
-           LEFT JOIN tracks t ON t.folder_artist || '/' || t.album_dir = f.ref
+           LEFT JOIN tracks t ON {ALBUM_TRACKS}
            WHERE f.kind = 'album' AND f.user_id = %(uid)s
            GROUP BY f.ref, f.created_at, t.folder_artist, t.album_dir
            ORDER BY f.created_at DESC""", {"uid": uid})
@@ -145,9 +159,7 @@ def favorites(user: dict = Depends(require_user)):
             JOIN tracks t ON t.path = r.path ORDER BY r.created_at DESC""", p)
     total = fetch_one(
         f"""SELECT count(*) AS tracks, coalesce(sum(size_bytes), 0) AS bytes FROM tracks
-            WHERE path IN (SELECT path FROM ({RESOLVED_TRACKS}) x)
-               OR folder_artist || '/' || album_dir IN ({MINE}'album')
-               OR folder_artist IN ({MINE}'artist')""", p)
+            WHERE path IN ({ALL_STARRED_PATHS})""", p)
     return {"artists": artists, "albums": albums, "tracks": tracks, "total": total}
 
 
@@ -160,10 +172,8 @@ def m3u(prefix: str = Query("", max_length=1024), user: dict = Depends(require_u
     """
     rows = fetch_all(
         f"""SELECT {TRACK_COLUMNS} FROM tracks t
-            WHERE t.path IN (SELECT path FROM ({RESOLVED_TRACKS}) x)
-               OR t.folder_artist || '/' || t.album_dir IN ({MINE}'album')
-               OR t.folder_artist IN ({MINE}'artist')
-            ORDER BY t.folder_artist, t.album_dir, t.path""", {"uid": user["id"]})
+            WHERE t.path IN ({ALL_STARRED_PATHS})
+            ORDER BY {by_name('t.folder_artist')}, {by_name('t.album_dir')}, t.path""", {"uid": user["id"]})
     sep = "\\" if "\\" in prefix else "/"
     base = prefix.rstrip("/\\")
     lines = ["#EXTM3U"]

@@ -2,30 +2,41 @@
 // iPod. The centre sleeve faces you; the rest fan back in perspective. Wheel,
 // drag, arrow keys or the scrubber move through them; the centre sleeve opens
 // its album. Only a window of sleeves around the centre is in the DOM, so it
-// stays smooth across a whole library. Works in both themes.
+// stays smooth across a whole library. Works in both themes. A genre row under
+// the order buttons narrows the wall to one genre (the most common ones as
+// buttons, the rest in a list), in whichever order is picked, and a button at
+// its end hides the Various Artists compilations.
 
 import { api } from "../api.js";
+import { albumItems, attachMenu } from "../contextmenu.js";
 import { coverUrl, emptyLibrary, errorBox, h, mount } from "../dom.js";
 import { num, plural } from "../format.js";
 import { isActive, onCleanup, replaceParams, route } from "../router.js";
+import { albumTracks } from "../tiles.js";
 
 const SORTS = [["artist", "By artist"], ["title", "By album"], ["recent", "Recent"]];
+const GENRE_BUTTONS = 10;   // the most common genres shown as buttons; the rest go in a list
 const WINDOW = 9;    // sleeves kept in the DOM on each side of the centre
 const ANGLE = 60;    // how far the side sleeves rotate (degrees)
-const WHEEL_STEP = 60;   // wheel delta that counts as one move
+const WHEEL_STEP = 50;   // wheel delta (px) that counts as one move
+const WHEEL_GAP = 45;    // least time (ms) between two wheel moves
+const ZOOM = 0.09;       // the centre sleeve is this much larger (9 %)
+const SETTLE_MS = 140;   // quiet time after the last move before the centre sleeve is presented
 
 /** The album page link for one album row. */
 const albumHref = (a) => `#/album/${encodeURIComponent(a.artist)}/${encodeURIComponent(a.dir)}`;
 
 route("coverflow", async (view, { params, token }) => {
-  const state = { sort: params.get("sort") || "artist", i: Number(params.get("i") || 0) };
+  const state = { sort: params.get("sort") || "artist", genre: params.get("genre") || "", noVa: params.get("nova") === "1", i: Number(params.get("i") || 0) };
+  let genres = [];                // [{genre, tracks}] most common first, from /api/facets
   let albums = [];
   let size = 300;                 // sleeve side in px, set from the stage size
   const nodes = new Map();        // album index -> { el, link } kept across layouts
   let dragged = false;            // true just after a drag, so the click is ignored
 
-  const count = h("p.page-sub");
+  const count = h("p.page-sub", "\u00a0");   // a blank line until the count comes: nothing below moves
   const sortGroup = h("div.segmented", { role: "group", "aria-label": "Order the sleeves" });
+  const genreRow = h("div.cf-genres", { role: "group", "aria-label": "Genre" });
   const track = h("div.cf-track");
   const stage = h("div.cf-stage", { tabindex: "0", "aria-label": "Cover Flow", "aria-roledescription": "carousel" }, track);
   const capTitle = h("a.cf-cap-title");
@@ -39,6 +50,7 @@ route("coverflow", async (view, { params, token }) => {
       count,
     ),
     h("div.toolbar.cf-toolbar", sortGroup),
+    genreRow,
     stage, caption, scrub,
   ));
 
@@ -47,13 +59,15 @@ route("coverflow", async (view, { params, token }) => {
   function sync() {
     const usp = new URLSearchParams();
     if (state.sort !== "artist") usp.set("sort", state.sort);
+    if (state.genre) usp.set("genre", state.genre);
+    if (state.noVa) usp.set("nova", "1");
     if (state.i > 0) usp.set("i", String(state.i));
     replaceParams(usp);
   }
 
   // The 3D transform for a sleeve that sits `offset` places from the centre:
-  // the centre one faces front and lifts toward you, the others step aside and
-  // rotate away, sinking back as they get further off. `offset` may be
+  // the centre one faces front, lifts toward you and is ZOOM larger; the
+  // others step aside and rotate away, sinking back as they get further off. `offset` may be
   // fractional while dragging, so the curve is continuous through the centre:
   // inside one place of the middle the sleeve eases from flat-and-forward to
   // the first fanned position, then steps evenly outward beyond that.
@@ -70,7 +84,9 @@ route("coverflow", async (view, { params, token }) => {
       z = -size * 0.42 - Math.min(a, 6) * 8;
       rot = -sign * ANGLE;
     }
-    return `translate(-50%, -50%) translateX(${x}px) translateZ(${z}px) rotateY(${rot}deg)`;
+    // The centre sleeve is a little larger, easing back to full size one place out.
+    const scale = 1 + ZOOM * Math.max(0, 1 - a);
+    return `translate(-50%, -50%) translateX(${x}px) translateZ(${z}px) rotateY(${rot}deg) scale(${scale.toFixed(3)})`;
   }
 
   // Build one sleeve element (front face plus its reflection) for album `i`.
@@ -78,14 +94,20 @@ route("coverflow", async (view, { params, token }) => {
   function makeSleeve(i) {
     const a = albums[i];
     const src = coverUrl({ dir: `${a.artist}/${a.dir}` }, 420);
+    // The faces sit in a wrapper of their own (.cf-pop), so the "presented" bounce
+    // can scale them without touching the 3D placement set on the link.
     const link = h("a.cf-cover", { href: albumHref(a), draggable: "false", "aria-label": `${a.album || a.dir} by ${a.artist}` },
-      h("img.cf-face", { src, alt: "", draggable: "false" }),
-      h("img.cf-reflect", { src, alt: "", "aria-hidden": "true", draggable: "false" }),
+      h("span.cf-pop",
+        h("img.cf-face", { src, alt: "", draggable: "false" }),
+        h("img.cf-reflect", { src, alt: "", "aria-hidden": "true", draggable: "false" })),
     );
     link.addEventListener("click", (ev) => {
       if (dragged) { ev.preventDefault(); return; }
       if (i !== state.i) { ev.preventDefault(); setCurrent(i); }
     });
+    // Right-click (or a long press) gives the album menu: play, queue, playlist, iPod.
+    attachMenu(link, () => albumItems({ artist: a.artist, dir: a.dir, title: a.album }, () => albumTracks(a.artist, a.dir)),
+      { title: a.album || a.dir });
     return { el: link, link };
   }
 
@@ -129,7 +151,23 @@ route("coverflow", async (view, { params, token }) => {
     layout();
     paintCaption();
     sync();
+    presentSoon();
   }
+
+  let settleTimer = 0;
+  // Once the moving stops, present the centre sleeve: a short bounce toward you
+  // (CSS .cf-presented). Not on every step of a fast scroll: only where it lands.
+  function presentSoon() {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      const pop = nodes.get(state.i)?.el.querySelector(".cf-pop");
+      if (!pop) return;
+      pop.classList.remove("cf-presented");
+      void pop.offsetWidth;   // restart the animation when the same sleeve is presented again
+      pop.classList.add("cf-presented");
+    }, SETTLE_MS);
+  }
+  onCleanup(() => clearTimeout(settleTimer));
 
   /** Move the centre by `d` places. */
   const move = (d) => setCurrent(state.i + d);
@@ -145,18 +183,24 @@ route("coverflow", async (view, { params, token }) => {
   }
 
   let wheelAcc = 0;
-  // Turn wheel movement (either axis) into moves, a few at most per event so a
-  // hard flick does not fly across the library.
+  let wheelAt = 0;          // time of the last wheel move
+  // Turn wheel movement (either axis) into moves: one cover per wheel notch,
+  // and at most one per event. Turning the other way starts afresh, and what
+  // is left over after a move is dropped, so a big notch never leaves a
+  // backlog that keeps moving the old way. A short gap between moves keeps a
+  // trackpad's coasting from racing through the library.
   function onWheel(ev) {
     ev.preventDefault();
-    const d = Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+    let d = Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+    if (ev.deltaMode === 1) d *= 40;          // lines (Firefox) to pixels
+    else if (ev.deltaMode === 2) d *= 800;    // pages to pixels
+    if (!d) return;
+    if (Math.sign(d) !== Math.sign(wheelAcc)) wheelAcc = 0;
     wheelAcc += d;
-    let steps = 0;
-    while (Math.abs(wheelAcc) >= WHEEL_STEP && steps < 3) {
-      move(Math.sign(wheelAcc));
-      wheelAcc -= Math.sign(wheelAcc) * WHEEL_STEP;
-      steps += 1;
-    }
+    if (Math.abs(wheelAcc) < WHEEL_STEP || ev.timeStamp - wheelAt < WHEEL_GAP) return;
+    move(Math.sign(wheelAcc));
+    wheelAcc = 0;
+    wheelAt = ev.timeStamp;
   }
 
   let dragX = null;
@@ -167,6 +211,7 @@ route("coverflow", async (view, { params, token }) => {
   // the click that would otherwise open an album. While dragging the sleeves
   // follow the finger continuously (no snap), so a touch feels 1:1.
   function onDown(ev) {
+    if (ev.button !== 0) return;   // a right-click opens the menu, it does not drag
     dragX = ev.clientX;
     dragFrom = state.i;
     dragCenter = state.i;
@@ -222,19 +267,51 @@ route("coverflow", async (view, { params, token }) => {
     }, label)));
   }
 
+  // Draw the genre row: "All genres", the most common genres as buttons and the
+  // rest in a list (a genre picked from the list shows as chosen there).
+  // Picking one starts the wall again at its first album.
+  function paintGenres() {
+    if (!genres.length) { genreRow.hidden = true; return; }
+    genreRow.hidden = false;
+    const pick = (g) => { if (g !== state.genre) { state.genre = g; state.i = 0; paintGenres(); load(); } };
+    const chip = (g, label) => h("button.chip", { type: "button", "aria-pressed": String(state.genre.toLowerCase() === g.toLowerCase()), onclick: () => pick(g) }, label);
+    const top = genres.slice(0, GENRE_BUTTONS);
+    const rest = genres.slice(GENRE_BUTTONS, 80);
+    const inRest = state.genre && !top.some((g) => g.genre.toLowerCase() === state.genre.toLowerCase());
+    mount(genreRow, [
+      chip("", "All genres"),
+      ...top.map((g) => chip(g.genre, g.genre)),
+      rest.length ? h("select.select.select-small.cf-genre-more", { "aria-label": "More genres", onchange: (ev) => pick(ev.target.value) },
+        h("option", { value: "", selected: !inRest || null }, "More genres…"),
+        rest.map((g) => h("option", { value: g.genre, selected: (inRest && g.genre.toLowerCase() === state.genre.toLowerCase()) || null }, g.genre))) : null,
+      h("button.chip.cf-no-va", {
+        type: "button", "aria-pressed": String(state.noVa), title: "Hide the compilations (Various Artists)",
+        onclick: () => { state.noVa = !state.noVa; state.i = 0; paintGenres(); load(); },
+      }, "No Various Artists"),
+    ]);
+  }
+
   // Fetch the albums for the current sort and build the carousel; shows the
   // empty-library state when there is nothing, or an error with a retry.
   async function load() {
     stage.setAttribute("aria-busy", "true");
     try {
-      const data = await api.get("albums", { sort: state.sort }, "coverflow");
+      const data = await api.get("albums", { sort: state.sort, genre: state.genre, no_va: state.noVa ? 1 : "" }, "coverflow");
       if (!isActive(token)) return;
       albums = data.albums || [];
       nodes.forEach((node) => node.el.remove());
       nodes.clear();
       stage.removeAttribute("aria-busy");
-      if (!albums.length) { mount(view, emptyLibrary()); return; }
-      count.textContent = `${num(albums.length)} albums`;
+      if (!albums.length && !state.genre && !state.noVa) { mount(view, emptyLibrary()); return; }
+      count.textContent = state.genre ? `${num(albums.length)} albums in ${state.genre}` : `${num(albums.length)} albums`;
+      if (!albums.length) {   // nothing left: only mixes, loose songs or (hidden) compilations
+        capTitle.textContent = state.genre ? "No albums in this genre" : "No albums";
+        capTitle.removeAttribute("href");
+        capArtist.textContent = state.noVa ? "The rest are Various Artists compilations." : "Its songs are in mixes or loose singles.";
+        scrub.max = "0";
+        sync();
+        return;
+      }
       state.i = Math.max(0, Math.min(albums.length - 1, state.i));
       scrub.max = String(albums.length - 1);
       scrub.value = String(state.i);
@@ -243,7 +320,7 @@ route("coverflow", async (view, { params, token }) => {
       sync();
     } catch (err) {
       if (!isActive(token)) return;
-      mount(view, errorBox(err.message, () => load()));
+      mount(view, errorBox(err, () => load()));
     }
   }
 
@@ -259,6 +336,9 @@ route("coverflow", async (view, { params, token }) => {
   onCleanup(() => window.removeEventListener("resize", onResize));
 
   paintSort();
+  // The genres for the row; Cover Flow works without them.
+  api.get("facets").then((f) => { genres = (f?.genres || []).filter((g) => g.genre); paintGenres(); }).catch(() => {});
   await load();
-  if (isActive(token)) stage.focus({ preventScroll: true });
+  // Focus for the arrow keys, without the orange ring on arrival; Tab still shows it.
+  if (isActive(token)) stage.focus({ preventScroll: true, focusVisible: false });
 });

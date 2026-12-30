@@ -1,7 +1,7 @@
 -- Music Dash catalogue schema.
 --
--- Idempotent: applied by the db container on first start (initdb) and again by
--- the indexer on every start, so an existing volume picks up new views/columns.
+-- Idempotent: applied by the indexer on every start (it is in the indexer image),
+-- so a new database gets everything and an existing one picks up new views/columns.
 -- The `duplicates` view holds the rules the Duplicates page uses.
 
 CREATE TABLE IF NOT EXISTS tracks (
@@ -50,7 +50,7 @@ ALTER TABLE tracks ADD COLUMN IF NOT EXISTS song_key text
 -- Old name, kept for SQL-console users.
 CREATE OR REPLACE FUNCTION md_song_key(title text) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT md_song_key_v2(title)
+  SELECT public.md_song_key_v2(title)
 $$;
 CREATE INDEX IF NOT EXISTS tracks_song ON tracks (norm_artist, song_key);
 
@@ -108,6 +108,9 @@ CREATE OR REPLACE VIEW artists AS
 --                    (MD_GENRE_JUNK: "Music", "Other", "Unknown", ...).
 --   md_genre_keys    the keys of md_genre_labels, stored in tracks.genres.
 -- The label shown for a key is its most common spelling (web/app/genres.py).
+-- Calls between these functions name the schema (public.): pg_restore runs with
+-- an empty search_path, and a generated column that calls an unqualified
+-- function then fails, so a pg_dump backup could not be restored.
 CREATE OR REPLACE FUNCTION md_genre_key(label text) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT regexp_replace(
@@ -122,18 +125,18 @@ $$;
 CREATE OR REPLACE FUNCTION md_genre_labels(raw text) RETURNS text[]
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT coalesce(array_agg(label ORDER BY first_pos), '{}')
-  FROM (SELECT DISTINCT ON (md_genre_key(label)) label, pos AS first_pos
+  FROM (SELECT DISTINCT ON (public.md_genre_key(label)) label, pos AS first_pos
         FROM (SELECT btrim(replace(regexp_replace(btrim(part), '^(&|and)\s+', '', 'i'), chr(8725), '/')) AS label, pos
               FROM regexp_split_to_table(
                      -- a "/" inside brackets is kept (as U+2215 while splitting)
                      regexp_replace(coalesce(raw, ''), '/(?=[^()]*\))', chr(8725), 'g'),
                      '[|;/,]') WITH ORDINALITY AS s(part, pos)) p
-        WHERE NOT md_genre_junk(md_genre_key(label))
-        ORDER BY md_genre_key(label), pos) d
+        WHERE NOT public.md_genre_junk(public.md_genre_key(label))
+        ORDER BY public.md_genre_key(label), pos) d
 $$;
 CREATE OR REPLACE FUNCTION md_genre_keys(raw text) RETURNS text[]
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT coalesce(array_agg(md_genre_key(label)), '{}') FROM unnest(md_genre_labels(raw)) AS label
+  SELECT coalesce(array_agg(public.md_genre_key(label)), '{}') FROM unnest(public.md_genre_labels(raw)) AS label
 $$;
 -- Filled by Postgres itself, so new rows and rows of an upgraded volume get the
 -- same normalisation without a re-scan.
@@ -142,7 +145,12 @@ ALTER TABLE tracks ADD COLUMN IF NOT EXISTS genres text[]
 CREATE INDEX IF NOT EXISTS tracks_genres ON tracks USING gin (genres);
 -- A stored column is not recomputed when the functions above change: touch the
 -- rows whose stored keys no longer match (none, once they are up to date).
-UPDATE tracks SET genre = genre WHERE genres IS DISTINCT FROM md_genre_keys(genre);
+-- Checked once per distinct genre, not per track: per track it took 25-30 s on
+-- 55k tracks at every indexer start, inside the schema transaction (MATERIALIZED
+-- keeps the planner from pushing the check back down to every row).
+WITH pairs AS MATERIALIZED (SELECT DISTINCT genre, genres FROM tracks),
+     stale AS (SELECT genre FROM pairs WHERE genres IS DISTINCT FROM md_genre_keys(genre))
+UPDATE tracks t SET genre = t.genre FROM stale WHERE t.genre IS NOT DISTINCT FROM stale.genre;
 
 -- Live state of the indexer (exactly one row), read by the web UI.
 CREATE TABLE IF NOT EXISTS index_status (
@@ -334,7 +342,7 @@ CREATE TABLE IF NOT EXISTS episode_devices (
 -- web/app/passwords.py) or through single sign-on (oidc_sub). Playlists and
 -- favourites belong to one user each, and so do iPods and the "Add to iPod"
 -- queue (users do not see each other's); podcasts stay shared. Playlists and
--- favourites from before logins existed are given to 'admin'.
+-- favourites from before logins existed are given to the first admin.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email text;
@@ -348,18 +356,68 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS subsonic_pw text;
 CREATE UNIQUE INDEX IF NOT EXISTS users_oidc_sub ON users (oidc_sub) WHERE oidc_sub IS NOT NULL;
 ALTER TABLE playlists ADD COLUMN IF NOT EXISTS user_id int REFERENCES users (id) ON DELETE CASCADE;
 ALTER TABLE favorites ADD COLUMN IF NOT EXISTS user_id int REFERENCES users (id) ON DELETE CASCADE;
--- 'admin' always exists; it gets its password from MD_ADMIN_PASSWORD when the
--- web app starts. No other user is made or promoted here: admins are made in the
--- app.
-INSERT INTO users (name, is_admin) VALUES ('admin', true) ON CONFLICT (name) DO NOTHING;
-UPDATE users SET is_admin = true WHERE name = 'admin' AND NOT is_admin;
+-- Shown once to each user after their first login (web/static/js/tour.js); NULL = not yet.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tour_done_at timestamptz;
+-- A new install starts with one admin, 'admin', without a password: the setup
+-- screen in the browser gives it one (or MD_ADMIN_PASSWORD does, web/app/auth.py).
+-- Made only while there is no admin at all, so renaming it in setup does not
+-- bring a second 'admin' back at the next start. Nobody is promoted here.
+INSERT INTO users (name, is_admin) SELECT 'admin', true
+  WHERE NOT EXISTS (SELECT 1 FROM users WHERE is_admin)
+  ON CONFLICT (name) DO NOTHING;
 
-UPDATE playlists SET user_id = (SELECT id FROM users WHERE name = 'admin') WHERE user_id IS NULL;
+-- Server settings changed in the app (web/app/settings.py); a value set in .env wins.
+-- `setup_done_at` marks that the first-start setup has run.
+-- The first time this table is made on an install that is already in use (a user
+-- has a password), setup counts as done, the internet lookups stay on as they were
+-- and the existing users skip the tour. Only then: this file runs at every start,
+-- and a new install that is half-way through its setup must not be marked done.
+DO $$
+BEGIN
+  IF to_regclass('public.settings') IS NULL THEN
+    CREATE TABLE settings (
+      key text PRIMARY KEY,
+      value jsonb NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      updated_by int REFERENCES users (id) ON DELETE SET NULL);
+    IF EXISTS (SELECT 1 FROM users WHERE password_hash IS NOT NULL) THEN
+      INSERT INTO settings (key, value) VALUES
+        ('setup_done_at', to_jsonb(now())),
+        ('online.lyrics', 'true'), ('online.covers', 'true'), ('online.podcast_search', 'true');
+      UPDATE users SET tour_done_at = now() WHERE tour_done_at IS NULL;
+    END IF;
+  END IF;
+END $$;
+
+UPDATE playlists SET user_id = (SELECT id FROM users WHERE is_admin ORDER BY id LIMIT 1) WHERE user_id IS NULL;
 ALTER TABLE playlists ALTER COLUMN user_id SET NOT NULL;
 CREATE INDEX IF NOT EXISTS playlists_user ON playlists (user_id);
 
+-- A playlist shared to work on together (web/app/playlistshare.py): one row per
+-- person in it besides the owner. Only the owner renames, shares or deletes the
+-- list; the people in it add, remove and reorder songs, or leave. `ipod` and
+-- `devices` are that person's own iPod choice for the list (the owner's stay in
+-- playlists.ipod and playlist_devices); devices [] = all of their iPods.
+CREATE TABLE IF NOT EXISTS playlist_members (
+  playlist_id int NOT NULL REFERENCES playlists (id) ON DELETE CASCADE,
+  user_id int NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  ipod boolean NOT NULL DEFAULT false,
+  devices text[] NOT NULL DEFAULT '{}',
+  added_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (playlist_id, user_id));
+CREATE INDEX IF NOT EXISTS playlist_members_user ON playlist_members (user_id);
+-- A public playlist (the owner's choice; Subsonic `public`): everyone on the
+-- server sees and plays it, but only the owner and the people in
+-- playlist_members change it.
+ALTER TABLE playlists ADD COLUMN IF NOT EXISTS public boolean NOT NULL DEFAULT false;
+-- A smart playlist (web/app/smartlists.py): `rules` says which songs it holds
+-- (NULL: an ordinary list). The server fills playlist_items from the rules, so
+-- apps, the iPod and sharing see an ordinary list; `rules_at` is when it last did.
+ALTER TABLE playlists ADD COLUMN IF NOT EXISTS rules jsonb;
+ALTER TABLE playlists ADD COLUMN IF NOT EXISTS rules_at timestamptz;
+
 -- favorites: the (kind, ref) primary key becomes unique per user.
-UPDATE favorites SET user_id = (SELECT id FROM users WHERE name = 'admin') WHERE user_id IS NULL;
+UPDATE favorites SET user_id = (SELECT id FROM users WHERE is_admin ORDER BY id LIMIT 1) WHERE user_id IS NULL;
 ALTER TABLE favorites ALTER COLUMN user_id SET NOT NULL;
 ALTER TABLE favorites DROP CONSTRAINT IF EXISTS favorites_pkey;
 CREATE UNIQUE INDEX IF NOT EXISTS favorites_user_kind_ref ON favorites (user_id, kind, ref);
@@ -419,8 +477,9 @@ CREATE TABLE IF NOT EXISTS path_moves (
   moved_at timestamptz NOT NULL DEFAULT now());
 
 -- Music apps (the Subsonic API, web/app/subsonic/). Five small tables:
---   plays        a song played to the end in an app (scrobble), per user. Feeds
---                "Most played", "Recently played" and an artist's top songs.
+--   plays        a song played in an app (scrobble) or heard halfway in the web
+--                player (web/app/plays.py), per user. Feeds "Most played",
+--                "Recently played", Home's "Played lately" and top songs.
 --   play_queues  the queue an app saved to carry on from on another device
 --                (savePlayQueue): Subsonic ids in order, the current one and
 --                how far into it, one queue per user.
@@ -435,6 +494,9 @@ CREATE TABLE IF NOT EXISTS plays (
   played_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS plays_user_path ON plays (user_id, path);
 CREATE INDEX IF NOT EXISTS plays_path ON plays (path);
+-- A user's latest plays first ("Played lately", "Recently played"): without it
+-- a long history is read in full, 430 ms for 100,000 plays instead of 1 ms.
+CREATE INDEX IF NOT EXISTS plays_user_latest ON plays (user_id, played_at DESC);
 CREATE TABLE IF NOT EXISTS play_queues (
   user_id int PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
   items text[] NOT NULL DEFAULT '{}',
@@ -498,3 +560,119 @@ LANGUAGE sql AS $$
   DELETE FROM ipod_queue q USING unnest(old_paths, new_paths) AS m(old, new) WHERE q.path = m.old;
   UPDATE plays p SET path = m.new FROM unnest(old_paths, new_paths) AS m(old, new) WHERE p.path = m.old;
 $$;
+
+-- Podcasts per user (web/app/podcasts.py). The feed and its episodes (podcasts,
+-- episodes) and the downloaded files are shared: a feed is read and each file
+-- downloaded once, however many people follow it. Who follows it, with which
+-- Keep, direction and auto-sync, is one row per user in podcast_subscriptions;
+-- what each person has heard (played, position, on their iPod) is one row per
+-- user and episode in episode_states (no row: not started). A user sees only
+-- the podcasts they follow; when the last follower leaves, the podcast and its
+-- files go. The old shared columns (podcasts.keep ... settings_at,
+-- episodes.position_ms ... web_at) are no longer read or written since schema
+-- version 4; they stay so that an older version still finds them.
+CREATE TABLE IF NOT EXISTS podcast_subscriptions (
+  user_id int NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  podcast_id int NOT NULL REFERENCES podcasts (id) ON DELETE CASCADE,
+  keep int NOT NULL DEFAULT 3 CHECK (keep BETWEEN 1 AND 100),
+  auto_sync boolean NOT NULL DEFAULT true,
+  direction text NOT NULL DEFAULT 'newest',
+  start_episode_id int REFERENCES episodes (id) ON DELETE SET NULL,
+  settings_at timestamptz,
+  added_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, podcast_id));
+CREATE INDEX IF NOT EXISTS podcast_subscriptions_podcast ON podcast_subscriptions (podcast_id);
+CREATE TABLE IF NOT EXISTS episode_states (
+  user_id int NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  episode_id int NOT NULL REFERENCES episodes (id) ON DELETE CASCADE,
+  position_ms int NOT NULL DEFAULT 0,
+  played boolean NOT NULL DEFAULT false,
+  play_count int NOT NULL DEFAULT 0,
+  on_ipod boolean NOT NULL DEFAULT false,
+  ipod_dbid text,
+  state_at timestamptz,    -- when an iPod last reported it
+  web_at timestamptz,      -- when the web player or a music app last saved it
+  PRIMARY KEY (user_id, episode_id));
+CREATE INDEX IF NOT EXISTS episode_states_episode ON episode_states (episode_id);
+-- Once, on the way to version 4: the podcasts and the listening state that were
+-- shared until now go to every admin account.
+-- (schema_version is added here too: a database from before it has no such column yet.)
+ALTER TABLE index_status ADD COLUMN IF NOT EXISTS schema_version int NOT NULL DEFAULT 0;
+INSERT INTO podcast_subscriptions (user_id, podcast_id, keep, auto_sync, direction, start_episode_id, settings_at, added_at)
+  SELECT u.id, p.id, least(greatest(p.keep, 1), 100), p.auto_sync, p.direction,
+         (SELECT e.id FROM episodes e WHERE e.id = p.start_episode_id AND e.podcast_id = p.id), p.settings_at, p.added_at
+  FROM podcasts p CROSS JOIN users u
+  WHERE u.is_admin AND (SELECT schema_version FROM index_status WHERE id = 1) < 4
+  ON CONFLICT DO NOTHING;
+INSERT INTO episode_states (user_id, episode_id, position_ms, played, play_count, on_ipod, ipod_dbid, state_at, web_at)
+  SELECT u.id, e.id, e.position_ms, e.played, e.play_count, e.on_ipod, e.ipod_dbid, e.state_at, e.web_at
+  FROM episodes e CROSS JOIN users u
+  WHERE u.is_admin AND (SELECT schema_version FROM index_status WHERE id = 1) < 4
+    AND (e.played OR e.position_ms > 0 OR e.play_count > 0 OR e.on_ipod OR e.state_at IS NOT NULL OR e.web_at IS NOT NULL)
+  ON CONFLICT DO NOTHING;
+
+-- Wrong passwords per user name (lower case), from the web login and music apps
+-- (web/app/auth.py: locked_out). In the database, so both web workers count
+-- together and a restart does not reset the count. Rows older than the window
+-- are deleted as new ones come in.
+CREATE TABLE IF NOT EXISTS login_failures (
+  name text NOT NULL,
+  at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS login_failures_name ON login_failures (name, at);
+CREATE INDEX IF NOT EXISTS login_failures_at ON login_failures (at);
+
+-- Earlier app passwords (encrypted like users.subsonic_pw), the last few per user
+-- for a while after they were replaced or removed. A music app that still signs
+-- in with one is told to use the new password and listed on the profile page,
+-- and its tries do not count towards the login lock (subsonic/credentials.py).
+CREATE TABLE IF NOT EXISTS app_password_history (
+  user_id int NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  secret text NOT NULL,
+  replaced_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS app_password_history_user ON app_password_history (user_id, replaced_at);
+-- The music apps (`c` of the request) that signed in with such an old password.
+CREATE TABLE IF NOT EXISTS stale_app_logins (
+  user_id int NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  client text NOT NULL,
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, client));
+
+-- Fast search and browse (web/app/search.py).
+--   md_search_text  the text free-text search looks in: artist, title, album,
+--                   artist folder and file name, lower case, joined by chr(1) so a
+--                   word never matches across two of them. A trigram index on it
+--                   answers "contains this word" without reading every track.
+--                   If the body ever changes, the index must be rebuilt
+--                   (REINDEX INDEX tracks_search_trgm), or it gives wrong answers.
+--   tracks_newest   "newest first" (the default browse order, and sort by Added)
+--                   read from an index; its order must match the ORDER BY exactly
+--                   (TIEBREAK in web/app/search.py: names with letters first).
+--   tracks_by_folder songs by artist folder, album folder, age and path: the order
+--                   music apps page through (search3, web/app/subsonic/search.py),
+--                   so a deep page does not sort the whole library first.
+--   tracks_*_prefix title, artist and artist folder in lower case: the songs that
+--                   start with the search text (relevance order in web/app/search.py,
+--                   _relevance_hits). text_pattern_ops, so LIKE 'abc%' can use them.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE OR REPLACE FUNCTION md_search_text(artist text, title text, album text, folder_artist text, filename text)
+RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT lower(coalesce(artist, '') || chr(1) || coalesce(title, '') || chr(1) || coalesce(album, '')
+               || chr(1) || coalesce(folder_artist, '') || chr(1) || coalesce(filename, ''))
+$$;
+CREATE INDEX IF NOT EXISTS tracks_search_trgm ON tracks
+  USING gin (md_search_text(artist, title, album, folder_artist, filename) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS tracks_newest ON tracks (mtime DESC NULLS LAST,
+  (folder_artist !~ '^[[:alpha:]]'), lower(folder_artist), (album_dir !~ '^[[:alpha:]]'), lower(album_dir), path);
+CREATE INDEX IF NOT EXISTS tracks_by_folder ON tracks ((folder_artist !~ '^[[:alpha:]]'), lower(folder_artist),
+  (album_dir !~ '^[[:alpha:]]'), lower(album_dir), mtime, path);
+CREATE INDEX IF NOT EXISTS tracks_title_prefix ON tracks (lower(title) text_pattern_ops);
+CREATE INDEX IF NOT EXISTS tracks_artist_prefix ON tracks (lower(artist) text_pattern_ops);
+CREATE INDEX IF NOT EXISTS tracks_folder_prefix ON tracks (lower(folder_artist) text_pattern_ops);
+
+-- Schema version: the web site waits at start until the database has at least
+-- the version it was built for (SCHEMA_VERSION in web/app/db.py), so after an
+-- upgrade it does not run before the indexer has applied this file. Bump both
+-- together when a change here is one the web site needs.
+ALTER TABLE index_status ADD COLUMN IF NOT EXISTS schema_version int NOT NULL DEFAULT 0;
+UPDATE index_status SET schema_version = 7 WHERE id = 1 AND schema_version < 7;

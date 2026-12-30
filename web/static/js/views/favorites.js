@@ -40,7 +40,7 @@ route("favorites", async (view, { token }) => {
     try {
       data = await api.get("favorites", {}, "favs");
     } catch (err) {
-      if (isActive(token)) mount(view, errorBox(err.message, load));
+      if (isActive(token)) mount(view, errorBox(err, load));
       return;
     }
     if (!isActive(token)) return;

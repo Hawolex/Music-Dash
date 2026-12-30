@@ -15,6 +15,7 @@ Loose singles ("Find covers", and in the background after the Sort page splits
 an album) and artist pictures (artist page "Find cover") do not touch the
 music folder: what is found is stored in the cache by albumart.py.
 """
+import io
 import json
 import logging
 import os
@@ -24,10 +25,12 @@ import time
 import urllib.parse
 import urllib.request
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from PIL import Image
 from pydantic import BaseModel, Field
 
-from . import albumart, localcover
+from . import albumart, localcover, settings
+from .auth import require_admin
 from .db import fetch_all, fetch_one
 from .names import is_va, norm
 from .paths import safe_path
@@ -56,9 +59,21 @@ def _mb_wait() -> None:
         _mb_last[0] = time.monotonic()
 
 
+COVERS_OFF = "Fetching covers from the internet is switched off. An admin can switch it on in Server settings."
+
+
+def require_online() -> None:
+    """409 with COVERS_OFF unless an admin has switched on cover lookups (settings online.covers)."""
+    if not settings.online("covers"):
+        raise HTTPException(409, COVERS_OFF)
+
+
 def _get(url: str, as_json: bool = True, tries: int = 5):
-    """GET with a retry on 503/429 (MusicBrainz answers 503 when asked too often)."""
+    """GET with a retry on 503/429 (MusicBrainz answers 503 when asked too often).
+    Refuses (RuntimeError) while cover lookups are switched off: every lookup goes through here."""
     import urllib.error
+    if not settings.online("covers"):
+        raise RuntimeError(COVERS_OFF)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json" if as_json else "*/*"})
     for attempt in range(tries):
         if "musicbrainz.org" in url:
@@ -134,7 +149,7 @@ class FetchRequest(BaseModel):
     dir: str = Field(min_length=1, max_length=4096)
 
 
-@router.post("/api/cover/fetch")
+@router.post("/api/cover/fetch", dependencies=[Depends(require_admin)])
 def fetch_cover(req: FetchRequest, request: Request):
     """Find a cover for the album and write cover.jpg into its folder.
 
@@ -163,6 +178,7 @@ def fetch_cover(req: FetchRequest, request: Request):
     if scan:
         log.info("cover for %s from its own scan %s", req.dir, scan)
         return {"found": True, "source": f"the folder's own scan ({scan})"}
+    require_online()
 
     def save(data: bytes, found: str) -> dict:
         """Write the downloaded picture as the folder's cover.jpg (atomically) and
@@ -377,15 +393,39 @@ def find_track_online(artist: str, title: str) -> tuple[bytes, str] | None:
     return None
 
 
+def is_placeholder(data: bytes) -> bool:
+    """True for Deezer's stand-in for an artist without a photo: a grey person
+    outline on a flat light grey (its URL no longer gives it away). Read at 48x48:
+    no coloured pixel, the most common shade is that light grey, and the two most
+    common shades cover nine tenths of it. A black-and-white logo on black is a
+    real picture and passes. A picture that cannot be read counts as a stand-in."""
+    try:
+        im = Image.open(io.BytesIO(data)).convert("RGB").resize((48, 48), Image.NEAREST)
+    except Exception:  # noqa: BLE001 - not a picture we can use
+        return True
+    colors = im.getcolors(48 * 48) or []
+    if any(max(c) - min(c) > 16 for _, c in colors):
+        return False
+    shades: dict[tuple, int] = {}
+    for n, c in colors:
+        key = tuple(v // 8 for v in c)
+        shades[key] = shades.get(key, 0) + n
+    ranked = sorted(shades.items(), key=lambda kv: kv[1], reverse=True)
+    light = all(26 <= v <= 31 for v in ranked[0][0])   # 208..255 in every channel
+    return light and sum(n for _, n in ranked[:2]) >= 0.9 * 48 * 48
+
+
 def deezer_artist(artist: str) -> tuple[bytes, str] | None:
-    """An artist's picture by name alone (exact name, else each name of a "A & B" credit)."""
+    """An artist's picture by name alone (exact name, else each name of a "A & B" credit).
+    Deezer's stand-in silhouette is not a picture of the artist and is skipped."""
     for name in credit_names(artist):
         res = _get("https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": 10}))
         for hit in res.get("data", []):
             url = hit.get("picture_xl") or hit.get("picture_big")
-            # Deezer's default silhouette has an empty hash in the URL.
             if norm(hit.get("name")) == norm(name) and url and "/artist//" not in url:
-                return _get(url, as_json=False), f"Deezer: {hit.get('name')}"
+                data = _get(url, as_json=False)
+                if not is_placeholder(data):
+                    return data, f"Deezer: {hit.get('name')}"
     return None
 
 
@@ -446,7 +486,7 @@ class TracksRequest(BaseModel):
     paths: list[str] = Field(min_length=1, max_length=2000)
 
 
-@router.post("/api/cover/upload")
+@router.post("/api/cover/upload", dependencies=[Depends(require_admin)])
 async def upload_cover(request: Request, dir: str):
     """Save the posted picture (raw bytes) as the album folder's cover.jpg."""
     # A custom header keeps plain cross-site form posts out (they cannot set it).
@@ -469,18 +509,22 @@ async def upload_cover(request: Request, dir: str):
     return {"saved": True}
 
 
-@router.post("/api/cover/fetch-tracks")
+@router.post("/api/cover/fetch-tracks", dependencies=[Depends(require_admin)])
 def fetch_track_covers(req: TracksRequest, request: Request):
     """Find art for loose singles (e.g. a compilation split into Mix folders)."""
     if not request.headers.get("content-type", "").startswith("application/json"):
         raise HTTPException(415, "Send JSON.")
+    require_online()
     return lookup_tracks(fetch_all(TRACK_ROWS, {"p": req.paths}))
 
 
 def fetch_split_later(paths: list[str]) -> None:
     """After a split: look the covers up online in the background.
 
-    The rows are read now, before the indexer sees the moved files."""
+    The rows are read now, before the indexer sees the moved files. Nothing
+    happens while cover lookups are switched off."""
+    if not settings.online("covers"):
+        return
     rows = fetch_all(TRACK_ROWS, {"p": paths})
     if not rows:
         return
@@ -502,11 +546,12 @@ class ArtistRequest(BaseModel):
     paths: list[str] = Field(default_factory=list, max_length=2000)
 
 
-@router.post("/api/cover/fetch-artist")
+@router.post("/api/cover/fetch-artist", dependencies=[Depends(require_admin)])
 def fetch_artist_cover(req: ArtistRequest, request: Request):
     """Artist page "Find cover": the artist's picture by name, plus covers for their singles."""
     if not request.headers.get("content-type", "").startswith("application/json"):
         raise HTTPException(415, "Send JSON.")
+    require_online()
     out = {"artist": None}
     try:
         hit = deezer_artist(req.name)
